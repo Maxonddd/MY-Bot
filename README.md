@@ -67,11 +67,11 @@ LLM_PROVIDER=openai
 EMBEDDING_PROVIDER=openai
 OPENAI_API_KEY=המפתח-שקיבלתם
 OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-OPENAI_MODEL=gemini-4-hydrogen
+OPENAI_MODEL=gemini-3.5-flash-lite
 LLM_REASONING_EFFORT=low
 OPENAI_EMBEDDING_MODEL=gemini-embedding-001
 ```
-   נכון לדצמבר 2026, המודל שזמין בחינם ב-API הוא `gemini-4-hydrogen` (Neon ו-Carbon בתשלום בלבד). שמות המודלים משתנים, אז אם יש שגיאה 404 בודקים את השם העדכני ב-AI Studio. המגבלות שלכם מופיעות ב-https://aistudio.google.com/rate-limit
+   `gemini-3.5-flash-lite` הוא המהיר והזול ביותר, ו-`gemini-3.8-flash` עונה טוב יותר. שמות המודלים משתנים, אז אם יש שגיאה 404 בודקים את השם העדכני ב-https://ai.google.dev/gemini-api/docs/models. המגבלות שלכם מופיעות ב-https://aistudio.google.com/rate-limit
 3. בודקים שהחיבור עובד: `.\.venv\Scripts\python.exe -m app.cli check-ai`
 4. מפעילים מחדש את `start.bat`, ובממשק הנציגים לוחצים "סריקה ועדכון" על כל אתר (כדי לחשב מחדש את ה-embeddings).
 
