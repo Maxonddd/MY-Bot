@@ -1,0 +1,12 @@
+# Smart Website ChatBot - a backup every night at 03:30 (server time). A night the server was off is made
+# up on the next start (Persistent). Next run: systemctl list-timers chatbot-backup.timer
+[Unit]
+Description=Nightly backup of Smart Website ChatBot
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

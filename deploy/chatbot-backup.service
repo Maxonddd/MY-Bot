@@ -1,0 +1,10 @@
+# Smart Website ChatBot - the nightly backup (started by chatbot-backup.timer). Log: journalctl -u chatbot-backup
+[Unit]
+Description=Smart Website ChatBot backup
+After=chatbot.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/chatbot/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle

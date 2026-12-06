@@ -1,0 +1,61 @@
+# Smart Website ChatBot - the server as a systemd service (copied to /etc/systemd/system/ by setup_vps.sh).
+#
+# One process on purpose (the same as uvicorn --workers 1): the answer queue, the rate limits and the open
+# chats are kept in this process's memory. Two processes would each keep half of them.
+# Listens only on 127.0.0.1: the world reaches it through Caddy (HTTPS).
+
+[Unit]
+Description=Smart Website ChatBot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=chatbot
+Group=chatbot
+WorkingDirectory=/opt/chatbot
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/var/lib/chatbot
+Environment=PLAYWRIGHT_BROWSERS_PATH=/var/lib/chatbot/ms-playwright
+Environment=LOG_DIR=/opt/chatbot/logs
+ExecStart=/opt/chatbot/.venv/bin/python -m app.cli serve --host 127.0.0.1 --port 8080 --no-open
+
+# "Restart now" in the dashboard exits with code 3, a crash with another code: both start again.
+# Scans that were running continue by themselves after the start.
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+
+# 4GB server: above MemoryHigh the kernel squeezes this service (not ssh, not Caddy); at MemoryMax only this
+# service is stopped, and systemd starts it again.
+MemoryHigh=2600M
+MemoryMax=3200M
+MemorySwapMax=1G
+TasksMax=512
+LimitNOFILE=8192
+
+# Hardening: the code is read-only for the service; it writes only its data, its logs and its home.
+StateDirectory=chatbot
+StateDirectoryMode=0750
+ReadWritePaths=/opt/chatbot/data /opt/chatbot/logs
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0027
+# Not set on purpose: MemoryDenyWriteExecute (Chromium's JavaScript engine needs it) and RestrictNamespaces
+# (Chromium's sandbox uses namespaces).
+
+[Install]
+WantedBy=multi-user.target

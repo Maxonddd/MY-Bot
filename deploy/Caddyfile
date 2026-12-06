@@ -1,0 +1,37 @@
+# Smart Website ChatBot - Caddy in front of the server (template).
+# setup_vps.sh writes it to /etc/caddy/Caddyfile with the real domain. Caddy gets and renews the HTTPS
+# certificate by itself once the domain's DNS points to this server.
+
+{
+	email __EMAIL__
+}
+
+__DOMAIN__ {
+	encode zstd gzip
+
+	# The server refuses bigger requests anyway (uploads to the knowledge base: 30MB)
+	request_body {
+		max_size 32MB
+	}
+
+	reverse_proxy 127.0.0.1:__PORT__ {
+		# Caddy writes X-Forwarded-For itself (a visitor's own value is not trusted). These two headers a
+		# visitor could send through untouched; the server must never see them (TRUSTED_PROXY=caddy).
+		header_up -CF-Connecting-IP
+		header_up -X-Real-IP
+		# Answers stream word by word (SSE): pass every piece on at once
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/chatbot.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+	}
+}
