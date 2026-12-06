@@ -128,7 +128,7 @@ if ($envExists) {
             "LLM_PROVIDER=openai",
             "OPENAI_API_KEY=$geminiKey",
             "OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai",
-            "OPENAI_MODEL=gemini-4-hydrogen",
+            "OPENAI_MODEL=gemini-3.5-flash-lite",
             "LLM_REASONING_EFFORT=low"
         )
     } else {
