@@ -2403,8 +2403,14 @@
       '<details class="more"><summary class="btn btn-line">עוד פעולות</summary><div class="menu">' +
       '<button type="button" class="js-info">פרטי הסריקה<span class="hint">אילו דפים נסרקו ומתי</span></button>' +
       '<button type="button" class="js-reset">איפוס סריקה<span class="hint">מוחק את מה שנסרק וסורק מאפס</span></button>' +
-      '<button type="button" class="js-del danger-item">מחיקת הבוט<span class="hint">מוחק את הבוט וכל מה שהוא קרא ולמד</span></button>' +
+      (me.role === "admin" ? '<button type="button" class="js-del danger-item">מחיקת הבוט<span class="hint">מוחק את הבוט וכל הנתונים שלו, כולל שיחות ופניות</span></button>' : "") +
       "</div></details></div><div class=\"js-drawer\"></div></article>";
+  }
+  // A customer leaves: everything of the bot is deleted (app/privacy.py)
+  var DEL_BOT_TEXT = "יימחקו לצמיתות: כל מה שהבוט קרא, למד והועלה אליו, כל השיחות והפניות שלו, הפערים, שאלות הבדיקה, רשימת תעודות הזהות וההגדרות. משתמשים שהיה להם רק הבוט הזה יושבתו. אי אפשר לבטל, ועותקים נשארים רק בגיבויים עד שהם מתחלפים.";
+  function disabledNote(r) {
+    var users = (r && r.deleted && r.deleted.users_disabled) || [];
+    return users.length ? ". הושבתו: " + users.join(", ") : "";
   }
   function sites() {
     main.innerHTML = head("הבוטים", "כל בוט עם המקורות, הלימוד וההגדרות שלו.",
@@ -2481,12 +2487,13 @@
           .then(function () { toast("הסריקה אופסה והתחילה מחדש"); setTimeout(loadSites, 1000); }).catch(fail);
       });
     });
-    el.querySelector(".js-del").addEventListener("click", function () {
+    var delBtn = el.querySelector(".js-del");
+    if (delBtn) delBtn.addEventListener("click", function () {
       closeMenu();
-      confirmBox("למחוק את " + s.name + "?", "הבוט של האתר יפסיק לעבוד וכל מה שנסרק יימחק. הפניות שלו נשארות בעמוד הפניות. אפשר לחבר את האתר שוב בכל זמן.", "מחיקת האתר", true).then(function (ok) {
+      confirmBox("למחוק את " + s.name + " וכל הנתונים שלו?", DEL_BOT_TEXT, "מחיקה לצמיתות", true).then(function (ok) {
         if (!ok) return;
         api("/api/v1/admin/sites/" + encodeURIComponent(s.id), { method: "DELETE" })
-          .then(function () { toast(s.name + " נמחק"); if (openDrawer === s.id) openDrawer = null; loadSites(); }).catch(fail);
+          .then(function (r) { toast(s.name + " נמחק" + disabledNote(r)); if (openDrawer === s.id) openDrawer = null; loadSites(); }).catch(fail);
       });
     });
     more.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeMenu(); more.querySelector("summary").focus(); } });
@@ -2840,9 +2847,13 @@
         sw("iOn", "סגירה אוטומטית", st.auto_close !== false) +
         '<div class="grid2" style="margin-top:12px"><div class="field"><label for="iAsk">לשאול "יש עוד משהו?" אחרי (דקות שקט)</label><input id="iAsk" type="number" min="1" max="120" value="' + n(st.idle_ask_minutes || 3) + '"></div>' +
         '<div class="field"><label for="iClose">לסגור אחרי השאלה (דקות)</label><input id="iClose" type="number" min="1" max="120" value="' + n(st.idle_close_minutes || 3) + '"></div></div></section>' +
+        // privacy
+        '<section class="kb" aria-labelledby="h-keep"><h2 id="h-keep">שמירת שיחות</h2><p>שיחות שההודעה האחרונה בהן ישנה מהמספר הזה של ימים נמחקות אוטומטית, יחד עם הפניות שנפתחו מהן. שיחה עם פנייה פתוחה או צ\'אט חי פעיל נשמרת עד שהטיפול בה מסתיים. גם הסטטיסטיקה של התקופה שנמחקה כבר לא תופיע.</p>' +
+        '<div class="field" style="max-width:320px"><label for="kDays">למחוק שיחות אחרי (ימים)</label><input id="kDays" type="number" min="0" max="3650" step="30" value="' + (st.keep_conversations_days == null ? 180 : st.keep_conversations_days) + '" aria-describedby="kDaysHelp">' +
+        '<span id="kDaysHelp" class="muted" style="font-size:.85rem">0 = לא למחוק אף פעם. ברירת המחדל: 180 ימים.</span></div></section>' +
         '<p class="notice">קבצי מידע לבוט מעלים בעמוד <a href="#sources">מקורות מידע</a>.</p>' +
         '<div class="savebar"><button class="btn-main" type="button" id="saveBot">שמירת ההגדרות</button><span class="muted" id="saveNote"></span></div>' +
-        '<section class="kb" aria-labelledby="h-del" style="margin-top:28px"><h2 id="h-del">מחיקת הבוט</h2><p>הבוט יפסיק לענות באתר, וכל מה שהוא קרא, למד והועלה אליו יימחק. הפניות שנפתחו ממנו נשארות בעמוד הפניות.</p><button class="btn-danger" type="button" id="delBot">מחיקת הבוט</button></section>' +
+        (me.role === "admin" ? '<section class="kb" aria-labelledby="h-del" style="margin-top:28px"><h2 id="h-del">מחיקת הבוט וכל הנתונים שלו</h2><p>כשלקוח עוזב: הבוט יפסיק לענות באתר, וכל הנתונים שלו יימחקו לצמיתות, כולל השיחות והפניות. משתמשים שהיה להם רק הבוט הזה יושבתו.</p><button class="btn-danger" type="button" id="delBot">מחיקת הבוט</button></section>' : "") +
         "</div>" +
         // preview
         '<aside class="preview" aria-label="תצוגה מקדימה"><p class="muted" style="margin:0 0 8px">תצוגה מקדימה</p><div class="pv" id="pv"></div></aside></div>';
@@ -2862,6 +2873,7 @@
           access: (body.querySelector("input[name=amode]:checked") || {}).value || "open",
           auto_close: checked("iOn"),
           max_pages: Math.min(50000, Math.max(0, parseInt(val("sMax"), 10) || 0)),
+          keep_conversations_days: Math.min(3650, Math.max(0, isNaN(parseInt(val("kDays"), 10)) ? 180 : parseInt(val("kDays"), 10))),
           idle_ask_minutes: Math.min(120, Math.max(1, parseInt(val("iAsk"), 10) || 3)),
           idle_close_minutes: Math.min(120, Math.max(1, parseInt(val("iClose"), 10) || 3))
         };
@@ -2971,12 +2983,13 @@
           .catch(fail).then(function () { btn.disabled = false; });
       });
       drawItems();
-      document.getElementById("delBot").addEventListener("click", function () {
+      var delBot = document.getElementById("delBot");
+      if (delBot) delBot.addEventListener("click", function () {
         var name = botName(siteId);
-        confirmBox("למחוק את הבוט " + name + "?", "כל מה שהבוט קרא, למד והועלה אליו יימחק לצמיתות. אי אפשר לבטל.", "מחיקת הבוט", true).then(function (ok) {
+        confirmBox("למחוק את הבוט " + name + " וכל הנתונים שלו?", DEL_BOT_TEXT, "מחיקה לצמיתות", true).then(function (ok) {
           if (!ok) return;
           api("/api/v1/admin/sites/" + encodeURIComponent(siteId), { method: "DELETE" })
-            .then(function () { toast(name + " נמחק"); try { localStorage.removeItem("curBot"); } catch (e2) {} return loadBots(); })
+            .then(function (r) { toast(name + " נמחק" + disabledNote(r)); try { localStorage.removeItem("curBot"); } catch (e2) {} return loadBots(); })
             .then(function () { location.hash = "#sites"; route(); }).catch(fail);
         });
       });

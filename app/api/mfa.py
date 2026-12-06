@@ -163,7 +163,8 @@ def unseal(sealed: str | None) -> str | None:
             return None
         nonce, body = bytes.fromhex(nonce_hex), bytes.fromhex(body_hex)
         if not hmac.compare_digest(hmac.new(_secret(), b"tag|" + nonce + body, hashlib.sha256).hexdigest()[:32], tag):
-            log.warning("a two-step secret cannot be read with this server key (data/access.key changed?)")
+            log.warning("an encrypted value (a two-step secret or an ID number) cannot be read with this server key "
+                        "(data/access.key changed?)")
             return None
         return bytes(a ^ b for a, b in zip(body, _stream(nonce, len(body)))).decode()
     except (ValueError, UnicodeDecodeError):

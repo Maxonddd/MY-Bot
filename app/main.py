@@ -89,6 +89,11 @@ async def lifespan(app: FastAPI):
     from app.chat.live import idle_loop
 
     idle = asyncio.create_task(idle_loop()) if os.getenv("DISABLE_IDLE_CLOSE", "").lower() not in ("1", "true", "yes") else None
+    privacy = None
+    if os.getenv("DISABLE_SCHEDULER", "").lower() not in ("1", "true", "yes"):
+        from app.privacy import privacy_loop
+
+        privacy = asyncio.create_task(privacy_loop())  # old conversations are deleted (each bot's own setting)
     yield
     from app import share
 
@@ -98,6 +103,8 @@ async def lifespan(app: FastAPI):
         task.cancel()
     if idle:
         idle.cancel()
+    if privacy:
+        privacy.cancel()
 
 
 UPLOAD_PATH = re.compile(r"^/api/v1/admin/sites/[^/]+/documents$")

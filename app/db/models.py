@@ -28,6 +28,53 @@ class UTCDateTime(TypeDecorator):
         return value
 
 
+SEALED = "v1:"  # the start of a value encrypted with the server key (app/api/mfa.py: seal)
+
+
+class SealedText(TypeDecorator):
+    """A personal detail kept encrypted with the server key (data/access.key) and read back as plain text, so a
+    copy of the database alone does not reveal it. Values written by older versions (plain) are read as they are,
+    and encrypted at start-up (app/db/session.py). If the server key changed it reads as "" (asked again)."""
+
+    impl = String(200)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if not value or str(value).startswith(SEALED):
+            return value
+        from app.api.mfa import seal
+
+        return seal(str(value))
+
+    def process_result_value(self, value, dialect):
+        if not value or not value.startswith(SEALED):
+            return value
+        from app.api.mfa import unseal
+
+        return unseal(value) or ""
+
+
+class ContactJSON(TypeDecorator):
+    """A ticket's contact details (JSON) with the ID number in it encrypted the same way (SealedText)."""
+
+    impl = JSON
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if isinstance(value, dict) and value.get("id_number") and not str(value["id_number"]).startswith(SEALED):
+            from app.api.mfa import seal
+
+            value = {**value, "id_number": seal(str(value["id_number"]))}
+        return value
+
+    def process_result_value(self, value, dialect):
+        if isinstance(value, dict) and str(value.get("id_number") or "").startswith(SEALED):
+            from app.api.mfa import unseal
+
+            value = {**value, "id_number": unseal(value["id_number"]) or ""}
+        return value
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -131,8 +178,9 @@ class Conversation(Base):
     closed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
     closed_by: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # visitor | agent | auto
     visitor_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # "קוראים לי מקסים"
-    # organisation bots (access "identify" / "employees"): the ID the visitor gave before the chat opened
-    visitor_id_number: Mapped[Optional[str]] = mapped_column(String(9), nullable=True)
+    # organisation bots (access "identify" / "employees"): the ID the visitor gave before the chat opened.
+    # Kept encrypted with the server key (SealedText).
+    visitor_id_number: Mapped[Optional[str]] = mapped_column(SealedText(), nullable=True)
 
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation", cascade="all, delete-orphan", order_by="Message.created_at"
@@ -183,7 +231,7 @@ class Ticket(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     department_id: Mapped[str] = mapped_column(String(64), default="")
     reason: Mapped[str] = mapped_column(String(32), default="")  # no_answer | explicit_request | frustration
-    contact: Mapped[dict] = mapped_column(JSON, default=dict)
+    contact: Mapped[dict] = mapped_column(ContactJSON(), default=dict)  # the ID number in it is encrypted
     summary: Mapped[str] = mapped_column(Text, default="")
     actions_taken: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | in_progress | resolved
