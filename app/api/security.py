@@ -8,6 +8,8 @@ A small in-memory rate limiter protects the chat endpoint from abuse.
 from __future__ import annotations
 
 import hmac
+import ipaddress
+import logging
 import time
 from collections import defaultdict, deque
 from urllib.parse import urlparse
@@ -29,7 +31,8 @@ def require_admin(authorization: str = Header(default="")) -> None:
 def _same_origin(request: Request, origin: str) -> bool:
     """Pages served by this server itself (demo, "try the bot") are always allowed, whatever address
     the server is reached by: localhost, a LAN address or a shared tunnel link."""
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().lower()
+    forwarded = request.headers.get("x-forwarded-host") if behind_proxy(request) else None
+    host = (forwarded or request.headers.get("host") or "").split(",")[0].strip().lower()
     return bool(host) and urlparse(origin).netloc.lower() == host
 
 
@@ -65,14 +68,47 @@ class RateLimiter:
 limiter = RateLimiter()
 
 
+PROXIES = ("cloudflare", "caddy", "none")
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+log = logging.getLogger(__name__)
+
+
+def proxy_mode() -> str:
+    mode = (get_settings().trusted_proxy or "").strip().lower()
+    if mode not in PROXIES:
+        log.warning("TRUSTED_PROXY=%r is not one of %s: forwarding headers are ignored", mode, ", ".join(PROXIES))
+        return "none"
+    return mode
+
+
+def behind_proxy(request: Request) -> bool:
+    """The connection comes from a proxy on this computer that we trust, so its forwarding headers are real.
+    From anywhere else (a visitor reaching the server directly) the same headers could be written by the visitor."""
+    peer = request.client.host if request.client else ""
+    return peer in LOOPBACK and proxy_mode() != "none"
+
+
+def _address(text: str) -> str | None:
+    try:
+        return str(ipaddress.ip_address(text.strip()))
+    except ValueError:
+        return None
+
+
 def client_ip(request: Request) -> str:
-    client = request.client.host if request.client else "unknown"
-    # Behind a tunnel/proxy on this machine every request comes from localhost: use the real visitor IP.
-    if client in ("127.0.0.1", "::1"):
-        forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return client
+    """The visitor's real address: for rate limits, the block list, the ID-number lock, sign-in locks and the audit log.
+
+    Only the header our own proxy writes is read, and only when the connection comes from that proxy:
+    - cloudflare: CF-Connecting-IP, which Cloudflare sets itself (a visitor's own value is replaced).
+    - caddy: the LAST address in X-Forwarded-For, the one Caddy added. Earlier addresses came from the visitor.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if not behind_proxy(request):
+        return peer
+    if proxy_mode() == "cloudflare":
+        return _address(request.headers.get("cf-connecting-ip", "")) or peer
+    chain = [part for value in request.headers.getlist("x-forwarded-for") for part in value.split(",") if part.strip()]
+    return (_address(chain[-1]) if chain else None) or peer
 
 
 def rate_limit(request: Request) -> None:

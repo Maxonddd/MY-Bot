@@ -46,9 +46,10 @@ def _require_identity(session, site_id: str, conv: Conversation | None) -> None:
 async def identify(body: IdentifyRequest, request: Request):
     """An organisation bot: the visitor's ID number before the chat opens. Returns the conversation to use."""
     from app import access
+    from app.api.security import client_ip
 
     site = resolve_site(body.site_key, request)
-    client = request.client.host if request.client else "?"
+    client = client_ip(request)
     with get_session() as session:
         mode = get_bot_settings(session, site.id).access
         if mode == "open":

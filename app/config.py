@@ -112,6 +112,12 @@ class Settings(BaseSettings):
     answer_queue_wait_seconds: float = 90.0  # the longest wait in the queue
     max_request_mb: float = 2.0  # largest request body (JSON); uploads to the knowledge base: max_upload_mb
     max_upload_mb: float = 30.0  # a 20 MB file is about 27 MB as base64
+    # Who is in front of the server, and so which header holds the visitor's real address:
+    #   cloudflare - the share link (cloudflared on this computer): CF-Connecting-IP (the default)
+    #   caddy      - Caddy or nginx on this computer: the last address in X-Forwarded-For
+    #   none       - nothing: the connection's own address; every forwarding header is ignored
+    # Headers count only on a connection from this computer itself (the proxy), so a visitor cannot fake them.
+    trusted_proxy: str = "cloudflare"
     # ADMIN_TOKEN signs in only on the server's own computer. 1 = from anywhere (tests only; never on a shared server)
     admin_token_anywhere: bool = False
     # roles that must use two-step sign-in (an authenticator app); others may turn it on in their profile

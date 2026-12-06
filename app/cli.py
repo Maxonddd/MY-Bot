@@ -226,7 +226,9 @@ def main(argv: list[str] | None = None) -> None:
                         time.sleep(0.5)
 
             threading.Thread(target=_open_when_ready, daemon=True).start()
-        uvicorn.run("app.main:app", host=args.host, port=port)
+        # proxy_headers=False: uvicorn keeps the connection's own address; app.api.security.client_ip
+        # alone reads forwarding headers, by TRUSTED_PROXY and only from a proxy on this computer.
+        uvicorn.run("app.main:app", host=args.host, port=port, proxy_headers=False)
         return
 
     if args.cmd == "compare":
