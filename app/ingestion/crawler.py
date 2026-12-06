@@ -21,7 +21,7 @@ import re
 from collections import deque
 from dataclasses import dataclass, field
 from typing import AsyncIterator
-from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlparse, urlunparse
+from urllib.parse import parse_qsl, urldefrag, unquote, urlencode, urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -125,6 +125,49 @@ def url_shape(url: str) -> str:
     p = urlparse(url)
     keys = sorted(k.lower() for k, _ in parse_qsl(p.query, keep_blank_values=True))
     return re.sub(r"\d+", "#", p.path.lower()) + ("?" + "&".join(keys) if keys else "")
+
+
+def path_under(path: str, prefix: str) -> bool:
+    """The address path starts with the prefix, whatever the encoding: "/אירועים/", "/%D7%90..." and "/%d7%90..."
+    are the same path."""
+    return unquote(path or "/").lower().startswith(unquote(prefix).lower())
+
+
+def clean_exclude(values, limit: int = 30) -> list[str]:
+    """Paths typed in the dashboard ("events", "/archive/", a full address) -> ["/events", "/archive/"].
+    "/" alone would skip the whole site: refused with ValueError."""
+    out: list[str] = []
+    for v in values or []:
+        v = str(v).strip()
+        if not v:
+            continue
+        if v.startswith(("http://", "https://")):
+            v = urlparse(v).path or "/"
+        v = "/" + v.lstrip("/")
+        v = unquote(v)[:200]
+        if v == "/":
+            raise ValueError("הנתיב / הוא כל האתר: אי אפשר להחריג אותו")
+        if v not in out:
+            out.append(v)
+    return out[:limit]
+
+
+def queue_shapes(urls, top: int = 3) -> list[tuple[str, int]]:
+    """The most common address shapes waiting in the queue (numbers taken out), e.g. [("/events/item-#/", 1840)].
+    A chain of pages that each link to one more of the same kind ("next day", "next item") shows up here."""
+    counts: dict[str, int] = {}
+    for u in urls:
+        shape = url_shape(u)
+        counts[shape] = counts.get(shape, 0) + 1
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
+
+
+def progress_line(fetched: int, max_pages: int, waiting: int, skipped_traps: int) -> str:
+    return (f"crawled {fetched} of {max_pages} pages, {waiting} waiting, "
+            f"{skipped_traps} skipped as endless lists")
+
+
+SHAPES_EVERY = 100  # pages between two "most waiting" lines in the log
 
 
 def trap_reason(url: str) -> str | None:
@@ -231,9 +274,9 @@ class Crawler:
             return False
         if path.lower().endswith(FILE_EXTENSIONS):  # files are added by upload, never crawled
             return False
-        if not any(path.startswith(prefix) for prefix in self.site.crawl.include_paths):
+        if not any(path_under(path, prefix) for prefix in self.site.crawl.include_paths):
             return False
-        if any(path.startswith(prefix) for prefix in self.site.crawl.exclude_paths):
+        if any(path_under(path, prefix) for prefix in self.site.crawl.exclude_paths):
             return False
         if not self.allowed_by_robots(url):
             return False
@@ -607,7 +650,11 @@ class Crawler:
                         continue
                     self.stats.fetched += 1
                     if self.stats.fetched % 10 == 0:
-                        log.info("crawled %d pages (%d in queue)", self.stats.fetched, len(queue))
+                        log.info("%s: %s", self.site.id, progress_line(self.stats.fetched, self.max_pages, len(queue),
+                                                                       sum(self.stats.traps.values())))
+                    if self.stats.fetched % SHAPES_EVERY == 0 and queue:
+                        log.info("%s: most waiting: %s", self.site.id, ", ".join(
+                            f"{shape} ({n})" for shape, n in queue_shapes(queue)))
                     doc = FetchedDocument(url=final_url, content=body, content_type=kind, last_modified=last_modified,
                                           etag=etag)
                     if rendered is not None:

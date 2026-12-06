@@ -4,6 +4,12 @@ Every meaningful improvement gets an entry, in plain words for agents and manage
 not how it was built), and app.__version__ is set to its version. tests/test_changelog.py fails when they
 differ, so a new version cannot ship without its entry.
 
+Two files, so two lines of development never edit the same one:
+* changelog.json: the core. Its newest version is app.__version__.
+* changelog.product.json: optional, only where an edition adds its own improvements on top of the core. Its
+  versions are the core version they build on plus one more number ("2026.12.07.14.1"): newer than .14, older
+  than the next core version. When the file is missing (the core alone) only the core entries are shown.
+
 An entry: {"version": "2026.12.06.2", "date": "2026-12-06", "title": "...", "audience": ["admin", "manager",
 "agent"], "items": [{"tag": "new" | "improved" | "fix", "text": "...", "audience": [...] (optional)}]}
 """
@@ -14,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 PATH = Path(__file__).with_name("changelog.json")
+EDITION_PATH = Path(__file__).with_name("changelog.product.json")
 ROLES = ("admin", "manager", "agent")
 TAGS = ("new", "improved", "fix")
 
@@ -27,8 +34,28 @@ def version_key(version: str | None) -> tuple[int, ...]:
 
 
 @lru_cache(maxsize=1)
-def entries() -> list[dict]:
+def core_entries() -> list[dict]:
     return json.loads(PATH.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def edition_entries() -> list[dict]:
+    """The edition's own entries ([] when there is no such file)."""
+    if not EDITION_PATH.exists():
+        return []
+    return json.loads(EDITION_PATH.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def entries() -> list[dict]:
+    """Both files together, newest first."""
+    return sorted(core_entries() + edition_entries(), key=lambda e: version_key(e.get("version")), reverse=True)
+
+
+def latest_version() -> str:
+    """What the dashboard shows as the version: the newest entry of either file."""
+    rows = entries()
+    return rows[0]["version"] if rows else ""
 
 
 def for_role(role: str) -> list[dict]:

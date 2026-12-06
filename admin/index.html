@@ -1369,6 +1369,8 @@
       Promise.all([api("/api/v1/admin/sites/" + sid + "/sources"), api("/api/v1/admin/sites/" + sid + "/status")]).then(function (res) {
         var src = res[0], st = res[1], box = document.getElementById("srcBox"); if (!box) return;
         box.className = "";
+        // the page refreshes itself during a scan: what was typed and not saved yet stays
+        var exOld = document.getElementById("srcExclude"), exDraft = exOld && exOld.dataset.dirty ? exOld.value : null;
         var last = st.runs && st.runs[0];
         var lastLine = st.ingesting ? "סורק עכשיו..." : last ? ("סריקה אחרונה " + when(last.finished_at || last.started_at) + ": " + n(last.pages_seen) + " עמודים נקראו, " + n(last.pages_changed) + " חדשים או שהשתנו" +
           (last.pages_skipped ? ", " + n(last.pages_skipped) + " עמודים מוכרים דולגו כי לא השתנו" : "") +
@@ -1384,6 +1386,9 @@
               .map(function (o) { return '<option value="' + o[0] + '"' + (src.renderer === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
           "</select>" + (!src.browser ? '<p class="muted">קריאה בדפדפן לא מותקנת כאן, ולכן הסריקה משתמשת בהורדה רגילה. ההתקנה (setup.ps1) מוסיפה אותה.</p>' :
             !src.crawl4ai ? '<p class="muted">Crawl4AI לא מותקן, ולכן משמש הדפדפן הנסתר שלנו.</p>' : "") + "</div>" +
+          '<div class="field" style="margin-top:12px;max-width:520px"><label for="srcExclude">לא לסרוק כתובות שמתחילות ב...</label>' +
+          '<textarea id="srcExclude" rows="3" dir="ltr" placeholder="/events/&#10;/archive/" aria-describedby="srcExcludeHelp">' + esc(exDraft != null ? exDraft : (src.exclude || []).join("\n")) + "</textarea>" +
+          '<span id="srcExcludeHelp" class="muted" style="font-size:.85rem">נתיב אחד בכל שורה, למשל לוח אירועים או ארכיון שהסריקה נתקעת בהם. עמודים שכבר נקראו מהנתיבים האלה נמחקים מהבוט מיד בשמירה. דפי התחברות, עגלת קניות וחיפוש לא נסרקים ממילא.</span></div>' +
           '<div class="row"><button class="btn-line" type="button" id="srcAdd">הוספת כתובת</button><button class="btn-line" type="button" id="srcSave">שמירת ההגדרות</button></div>' +
           '<p class="notice" role="status" style="margin-top:14px">' + esc(lastLine) + '</p><div class="row"><button class="btn-main" type="button" id="scanNow"' + (st.ingesting ? " disabled" : "") + ">" + (st.ingesting ? "סורק..." : "עדכון: רק עמודים חדשים ושהשתנו") + "</button>" +
           '<button class="btn-line" type="button" id="scanFull"' + (st.ingesting ? " disabled" : "") + ">סריקה מלאה של כל העמודים</button>" +
@@ -1398,11 +1403,19 @@
           return li;
         }
         src.extra.forEach(addRow);
+        var exBox = document.getElementById("srcExclude");
+        if (exDraft != null) exBox.dataset.dirty = "1";
+        exBox.addEventListener("input", function () { exBox.dataset.dirty = "1"; });
         document.getElementById("srcAdd").addEventListener("click", function () { addRow("").querySelector("input").focus(); });
         document.getElementById("srcSave").addEventListener("click", function () {
           var urls = Array.prototype.map.call(list.querySelectorAll("input"), function (i) { return i.value.trim(); }).filter(Boolean);
-          api("/api/v1/admin/sites/" + sid + "/sources", { method: "PUT", body: JSON.stringify({ extra: urls, renderer: document.getElementById("srcMode").value }) })
-            .then(function () { toast("ההגדרות נשמרו. הן יחולו בסריקה הבאה"); srcRender(); }).catch(fail);
+          var exclude = exBox.value.split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+          api("/api/v1/admin/sites/" + sid + "/sources", { method: "PUT", body: JSON.stringify({ extra: urls, renderer: document.getElementById("srcMode").value, exclude: exclude }) })
+            .then(function (r) {
+              delete exBox.dataset.dirty;
+              toast("ההגדרות נשמרו. הן יחולו בסריקה הבאה" + (r.pages_removed ? ". " + n(r.pages_removed) + " עמודים מהנתיבים שהוחרגו נמחקו מהבוט" : ""));
+              srcRender();
+            }).catch(fail);
         });
         var sp = document.getElementById("scanPause");
         pauseBtnState(sp, st);
