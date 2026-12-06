@@ -12,18 +12,20 @@ from tests.test_bot_features import ADMIN
 
 def test_every_new_version_has_an_entry():
     """Raising app.__version__ without an entry in app/changelog.json (or the other way round) fails here."""
-    assert changelog.entries()[0]["version"] == __version__
+    assert changelog.core_entries()[0]["version"] == __version__
 
 
-def test_changelog_is_valid_and_newest_first():
-    rows = changelog.entries()
+@pytest.mark.parametrize("which", ["core", "edition"])
+def test_changelog_is_valid_and_newest_first(which):
+    rows = changelog.core_entries() if which == "core" else changelog.edition_entries()
     versions = [e["version"] for e in rows]
     assert len(set(versions)) == len(versions), "a version appears twice"
     keys = [changelog.version_key(v) for v in versions]
     assert keys == sorted(keys, reverse=True), "entries must be newest first"
     dates = []
     for e in rows:
-        assert re.fullmatch(r"\d{4}\.\d{2}\.\d{2}(\.\d+)?", e["version"]), e["version"]
+        pattern = r"\d{4}\.\d{2}\.\d{2}(\.\d+)?" if which == "core" else r"\d{4}\.\d{2}\.\d{2}\.\d+\.\d+"
+        assert re.fullmatch(pattern, e["version"]), e["version"]
         d = date.fromisoformat(e["date"])
         assert e["version"].startswith(d.strftime("%Y.%m.%d")), (e["version"], e["date"])
         dates.append(d)
@@ -89,3 +91,44 @@ def test_the_token_sign_in_keeps_it_in_the_browser(client):
     r = client.get("/api/v1/admin/changelog", headers=ADMIN).json()
     assert r["account"] is False and r["seen"] is None
     assert client.post("/api/v1/admin/changelog/seen", headers=ADMIN, json={"version": __version__}).json()["stored"] == "browser"
+
+
+def test_an_edition_file_is_merged_in_version_order(tmp_path, monkeypatch):
+    """changelog.product.json (only where an edition exists) adds its entries between the core versions."""
+    import json
+
+    core = changelog.core_entries()
+    newest = core[0]["version"]
+    extra = [{"version": newest + ".2", "date": core[0]["date"], "title": "ב", "audience": ["admin"],
+              "items": [{"tag": "new", "text": "שני"}]},
+             {"version": newest + ".1", "date": core[0]["date"], "title": "א", "audience": ["admin"],
+              "items": [{"tag": "new", "text": "ראשון"}]}]
+    path = tmp_path / "changelog.product.json"
+    path.write_text(json.dumps(extra, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(changelog, "EDITION_PATH", path)
+    for f in (changelog.edition_entries, changelog.entries):
+        f.cache_clear()
+    try:
+        merged = [e["version"] for e in changelog.entries()]
+        assert merged[:3] == [newest + ".2", newest + ".1", newest]
+        assert changelog.latest_version() == newest + ".2"
+        assert len(merged) == len(core) + 2
+        # a later core version is newer than the edition's entries built on the one before it
+        assert changelog.version_key(newest + ".1") < changelog.version_key(newest[:-1] + str(int(newest[-1]) + 1))
+        # agents do not see admin-only edition entries
+        assert all(e["version"] not in (newest + ".1", newest + ".2") for e in changelog.for_role("agent"))
+    finally:
+        for f in (changelog.edition_entries, changelog.entries):
+            f.cache_clear()
+
+
+def test_without_an_edition_file_only_the_core_is_shown(tmp_path, monkeypatch):
+    monkeypatch.setattr(changelog, "EDITION_PATH", tmp_path / "missing.json")
+    for f in (changelog.edition_entries, changelog.entries):
+        f.cache_clear()
+    try:
+        assert changelog.entries() == changelog.core_entries()
+        assert changelog.latest_version() == __version__
+    finally:
+        for f in (changelog.edition_entries, changelog.entries):
+            f.cache_clear()

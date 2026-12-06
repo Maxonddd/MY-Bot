@@ -140,28 +140,50 @@ def _knowledge_base_only(site_id: str) -> bool:
         return get_bot_settings(s, site_id).knowledge_mode == "kb"
 
 
+_scheduled: dict[str, asyncio.Task] = {}  # scans this loop started (kept so they are not garbage-collected)
+
+
+def _scheduled_done(site_id: str, task: asyncio.Task) -> None:
+    _scheduled.pop(site_id, None)
+    if not task.cancelled() and task.exception() is not None:
+        log.error("scheduled scan of %s failed", site_id, exc_info=task.exception())
+
+
+def refresh_once(now: datetime | None = None) -> list[str]:
+    """One look at every bot: starts (in the background) the scans that are due, and returns their ids.
+    A bot whose scan is running, waiting for its turn or paused is left alone, and nothing is written about it.
+    Scans still run one after another (run_ingestion's lock); the look itself never waits for one."""
+    from app.ingestion import checkpoint
+
+    now = now or datetime.now(timezone.utc)
+    started = []
+    for site in get_registry().all():
+        hours = site.crawl.refresh_interval_hours
+        if hours <= 0 or _knowledge_base_only(site.id):
+            continue  # automatic refresh off, or the bot answers only from its knowledge base
+        if is_running(site.id) or site.id in _scheduled:
+            continue  # already scanning, or started by this loop and waiting for its turn
+        if (checkpoint.load(site.id) or {}).get("paused"):
+            continue  # paused from the dashboard: it waits for "continue"
+        last_ok = _last_run(site.id, "done")
+        last_any = _last_run(site.id)
+        if last_any and last_ok != last_any and now - last_any < timedelta(hours=1):
+            continue  # the last attempt failed recently: retry later, not every few minutes
+        if last_ok is None or now - last_ok >= timedelta(hours=hours):
+            log.info("scheduled crawl of %s", site.id)
+            task = asyncio.get_running_loop().create_task(run_ingestion(site.id))
+            _scheduled[site.id] = task
+            task.add_done_callback(lambda t, sid=site.id: _scheduled_done(sid, t))
+            started.append(site.id)
+    return started
+
+
 async def refresh_loop(check_every_seconds: int = 600, startup_delay_seconds: int = 5) -> None:
     """Crawls new sites right after start-up and refreshes every site on its interval."""
     await asyncio.sleep(startup_delay_seconds)  # let the web server start listening first
     while True:
         try:
-            now = datetime.now(timezone.utc)
-            for site in get_registry().all():
-                hours = site.crawl.refresh_interval_hours
-                if hours <= 0 or _knowledge_base_only(site.id):
-                    continue
-                from app.ingestion import checkpoint
-
-                if (checkpoint.load(site.id) or {}).get("paused"):
-                    continue  # paused from the dashboard: it waits for "continue"  # automatic refresh off, or the bot answers only from its knowledge base
-                last_ok = _last_run(site.id, "done")
-                last_any = _last_run(site.id)
-                if last_any and last_ok != last_any and now - last_any < timedelta(hours=1):
-                    continue  # the last attempt failed recently: retry later, not every few minutes
-                if last_ok is None or now - last_ok >= timedelta(hours=hours):
-                    log.info("scheduled crawl of %s", site.id)
-                    # own task, so stopping this crawl never stops the refresh loop itself
-                    await asyncio.gather(asyncio.create_task(run_ingestion(site.id)), return_exceptions=True)
+            refresh_once()
         except Exception:  # noqa: BLE001
             log.exception("refresh loop error")
         await asyncio.sleep(check_every_seconds)

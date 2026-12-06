@@ -628,16 +628,46 @@ def site_sources(site_id: str):
     site = _site(site_id)
     from app.ingestion import browser
 
+    from app.sites.autoconfig import DEFAULT_EXCLUDES
+
     return {"main": site.base_url, "extra": list(site.crawl.extra_urls), "renderer": site.crawl.renderer or "auto",
+            "exclude": [p for p in site.crawl.exclude_paths if p not in DEFAULT_EXCLUDES],
             "crawl4ai": browser.has_crawl4ai(), "browser": browser.available()[0]}
 
 
 @router.put("/sites/{site_id}/sources")
 def update_site_sources(site_id: str, body: dict):
-    """More website addresses for this bot. Saved in the bot's settings file; the next scan reads them."""
+    """More website addresses, how pages are read, and paths not to scan ("exclude"). Saved in the bot's settings
+    file; the next scan uses them. Each field is changed only when it is sent. Pages already read under a newly
+    excluded path are removed now (with their passages), so the bot stops answering from them at once."""
     from urllib.parse import urlparse
 
+    from app.ingestion.crawler import clean_exclude, path_under
+    from app.sites.autoconfig import DEFAULT_EXCLUDES
+
     site = _site(site_id)
+    crawl_update: dict = {}
+    removed = 0
+    if "exclude" in body:
+        try:
+            mine = clean_exclude(body.get("exclude") if isinstance(body.get("exclude"), list) else [])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        builtin = [p for p in site.crawl.exclude_paths if p in DEFAULT_EXCLUDES]  # always kept (logins, carts...)
+        crawl_update["exclude_paths"] = builtin + [p for p in mine if p not in builtin]
+        new = [p for p in mine if p not in site.crawl.exclude_paths]
+        if new:
+            with get_session() as s:
+                rows = s.execute(select(Page.id, Page.url).where(Page.site_id == site_id,
+                                                                 Page.content_type.not_in(("faq", "upload")))).all()
+                gone = [pid for pid, url in rows if any(path_under(urlparse(url).path, p) for p in new)]
+                for i in range(0, len(gone), 400):
+                    part = gone[i:i + 400]
+                    s.execute(delete(Chunk).where(Chunk.page_id.in_(part)))
+                    removed += s.execute(delete(Page).where(Page.id.in_(part))).rowcount or 0
+                s.commit()
+            if removed:
+                index_cache.invalidate(site_id)
     urls = []
     for u in body.get("extra") or []:
         u = str(u).strip()
@@ -650,12 +680,14 @@ def update_site_sources(site_id: str, body: dict):
             raise HTTPException(422, f"כתובת לא תקינה: {u}")
         if u.rstrip("/") != site.base_url.rstrip("/") and u not in urls:
             urls.append(u)
-    crawl_update = {"extra_urls": urls[:20]}
+    if "extra" in body:
+        crawl_update["extra_urls"] = urls[:20]
     if body.get("renderer") in ("auto", "crawl4ai", "browser", "plain"):
         crawl_update["renderer"] = body["renderer"]
     updated = site.model_copy(update={"crawl": site.crawl.model_copy(update=crawl_update)})
     get_registry().add(updated)
-    return {"main": updated.base_url, "extra": urls[:20], "renderer": updated.crawl.renderer}
+    return {"main": updated.base_url, "extra": list(updated.crawl.extra_urls), "renderer": updated.crawl.renderer,
+            "exclude": [p for p in updated.crawl.exclude_paths if p not in DEFAULT_EXCLUDES], "pages_removed": removed}
 
 
 @router.post("/sites/{site_id}/read-test")
@@ -1215,7 +1247,8 @@ def changelog_list(request: Request):
             u = s.get(User, who.id)
             seen = u.seen_changelog if u else None
     rows = changelog.for_role(who.role)
-    return {"version": __version__, "seen": seen, "account": bool(who.id), "entries": rows,
+    return {"version": changelog.latest_version() or __version__, "core_version": __version__, "seen": seen,
+            "account": bool(who.id), "entries": rows,
             "unseen": [e["version"] for e in changelog.newer_than(rows, seen)]}
 
 
