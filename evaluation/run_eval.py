@@ -88,7 +88,7 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
                 "hit_at_k": hit, "answered": answered,
                 "correct_source": bool(exp) and any(u.endswith(exp) for u in cited),
                 "faithfulness": faith, "answer": (final or {}).get("text", ""),
-                "parts": split, "split_ok": split_ok,
+                "parts": split, "split_ok": split_ok, "kind": (final or {}).get("kind", "none"),
             })
             ragas.append({"question": q, "answer": (final or {}).get("text", ""),
                           "contexts": [r.chunk.text for r in retrieved], "ground_truth_url": exp})
@@ -132,6 +132,12 @@ def main() -> None:
     args = ap.parse_args()
 
     init_db()
+    from app.config import get_settings
+
+    st = get_settings()
+    print(f"answers: {st.llm_provider} {st.openai_model if st.llm_provider == 'openai' else ''} "
+          f"({st.openai_base_url if st.llm_provider == 'openai' else ''}), embeddings: {st.embedding_provider}, "
+          f"re-ranker: {st.reranker_model or 'none'}", flush=True)
     summary, rows, ragas = asyncio.run(evaluate(args.site_id, load(args.testset), args.k, args.delay))
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print("\nPer question:")
@@ -141,6 +147,9 @@ def main() -> None:
         split = f" parts={r['parts']}" if r["split_ok"] is not None else ""
         print(f"  {mark} [{r['category']}] rel={r['top_relevance']:.2f} hit={int(r['hit_at_k'])} "
               f"answered={int(r['answered'])}{split}  {r['question']}{extra}")
+        if not r["passed"]:  # what the bot did instead, so a failure can be understood without the server log
+            said = " ".join((r["answer"] or "").split())[:140]
+            print(f"       -> {r['kind']}: {said or '(no reply)'}")
     if args.out:
         Path(args.out).write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.ragas_out:
