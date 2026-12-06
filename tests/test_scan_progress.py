@@ -26,8 +26,12 @@ def test_the_progress_line_says_how_far_and_what_was_skipped():
 
 def test_the_queue_shows_which_kind_of_address_fills_it():
     urls = [f"{HOST}/events/item-{i}/" for i in range(40)] + [f"{HOST}/news?id={i}" for i in range(7)] + [f"{HOST}/about"]
-    assert queue_shapes(urls) == [("/events/item-#/", 40), ("/news?id", 7), ("/about", 1)]
-    assert queue_shapes(urls, top=1) == [("/events/item-#/", 40)]
+    assert queue_shapes(urls) == [("/events/…", 40), ("/news?id", 7), ("/about", 1)]
+    assert queue_shapes(urls, top=1) == [("/events/…", 40)]
+    # Hebrew addresses are shown in Hebrew, and pages of one area are counted together
+    heb = [f"{HOST}/gd_meliya_prot/%D7%A4%D7%A8%D7%95%D7%98%D7%95%D7%A7%D7%95%D7%9C-{i}/" for i in range(3)]
+    assert queue_shapes(heb) == [("/gd_meliya_prot/…", 3)]
+    assert crawler_mod.queue_area(f"{HOST}/%D7%90%D7%95%D7%93%D7%95%D7%AA") == "/אודות"
 
 
 def test_a_chain_of_pages_shows_in_the_log(caplog):
@@ -42,7 +46,7 @@ def test_a_chain_of_pages_shows_in_the_log(caplog):
     lines = [r.getMessage() for r in caplog.records]
     progress = [x for x in lines if "of 150 pages" in x]
     assert progress and all("waiting" in x and "skipped as endless lists" in x for x in progress)
-    assert any("most waiting: /events/item-#/" in x for x in lines)
+    assert any("most waiting: /events/…" in x for x in lines)
 
 
 # ---------- the scheduler ----------
@@ -160,3 +164,37 @@ def test_the_dashboard_excludes_paths_and_removes_what_was_read_there(client):
     got = client.get("/api/v1/admin/sites/demo-college/sources", headers=ADMIN).json()
     assert got["exclude"] == ["/events/", "/archive"]
     assert client.put("/api/v1/admin/sites/demo-college/sources", headers=ADMIN, json={"exclude": ["/"]}).status_code == 422
+
+
+# ---------- Cloudflare's hidden links ----------
+
+def test_cloudflare_hidden_links_are_never_followed():
+    """Seen on Gan Yavne: every page had a hidden /cdn-cgi/content?id=... link (only bots see it). Following them
+    marks the crawler as a bot and leads to generated nonsense; they also kept the queue from ever shrinking."""
+    links = [f"/cdn-cgi/content?id=x{i}" for i in range(20)] + ["/cdn-cgi/l/email-protection", "/about"]
+    cr = Crawler(_site(max_pages=100), client=_client({"/": _page(links)}))
+    cr.settings = cr.settings.model_copy(update={"crawler_delay_seconds": 0})
+    urls = _crawl(cr)
+    assert f"{HOST}/about" in urls and not any("/cdn-cgi/" in u for u in urls)
+    assert cr.stats.traps["cloudflare"] == 21
+
+
+def test_cloudflare_pages_read_before_are_removed(ingested):
+    from app.ingestion.pipeline import ingest_site
+    from tests.conftest import mock_client
+
+    site = get_registry().get("demo-college")
+    root = site.base_url.split("/demo/")[0]
+    with get_session() as s:
+        junk = Page(site_id=site.id, url=f"{root}/cdn-cgi/content?id=nonsense")
+        s.add(junk)
+        s.commit()
+        junk_id = junk.id
+
+    async def scan():
+        with get_session() as s:
+            await ingest_site(s, site, client=mock_client())
+
+    asyncio.run(scan())
+    with get_session() as s:
+        assert s.get(Page, junk_id) is None

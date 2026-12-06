@@ -152,12 +152,28 @@ def clean_exclude(values, limit: int = 30) -> list[str]:
     return out[:limit]
 
 
+# Cloudflare's own addresses on every site it serves (bot checks, e-mail protection, hidden links that only
+# bots see and follow: "AI Labyrinth", pages of generated nonsense). Never part of the site; Cloudflare asks
+# crawlers to leave them alone, and a crawler that follows them is marked as a bot.
+CLOUDFLARE_PATH = "/cdn-cgi/"
+
+
+def queue_area(url: str) -> str:
+    """Where in the site an address is, readable: "/gd_meliya_prot/…", "/events/…?id", "/about". The path is
+    decoded (Hebrew stays Hebrew) and only its first part is kept, so pages of one kind are counted together."""
+    p = urlparse(url)
+    parts = [x for x in unquote(p.path or "/").split("/") if x]
+    keys = sorted({k.lower() for k, _ in parse_qsl(p.query, keep_blank_values=True)})
+    area = "/" + re.sub(r"\d+", "#", parts[0]) + ("/…" if len(parts) > 1 else "") if parts else "/"
+    return area + ("?" + "&".join(keys) if keys else "")
+
+
 def queue_shapes(urls, top: int = 3) -> list[tuple[str, int]]:
-    """The most common address shapes waiting in the queue (numbers taken out), e.g. [("/events/item-#/", 1840)].
-    A chain of pages that each link to one more of the same kind ("next day", "next item") shows up here."""
+    """The areas of the site most waiting in the queue, e.g. [("/events/…", 1840)]. A chain of pages that each
+    link to one more of the same kind ("next day", a hidden link on every page) shows up here."""
     counts: dict[str, int] = {}
     for u in urls:
-        shape = url_shape(u)
+        shape = queue_area(u)
         counts[shape] = counts.get(shape, 0) + 1
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
 
@@ -176,6 +192,8 @@ def trap_reason(url: str) -> str | None:
     if len(url) > MAX_URL_LENGTH:
         return "long address"
     p = urlparse(url)
+    if path_under(p.path, CLOUDFLARE_PATH):
+        return "cloudflare"
     params = parse_qsl(p.query, keep_blank_values=True)
     if len(params) > MAX_QUERY_PARAMS:
         return "many parameters"
