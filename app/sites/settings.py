@@ -97,6 +97,9 @@ class BotSettings(BaseModel):
     auto_close: bool = True
     idle_ask_minutes: int = Field(default=3, ge=1, le=120)
     idle_close_minutes: int = Field(default=3, ge=1, le=120)
+    # Privacy (app/privacy.py): conversations whose last message is older than this are deleted with their tickets
+    # (0 = kept forever). One still handled (an open ticket, a live chat) waits until it is done.
+    keep_conversations_days: int = Field(default=180, ge=0, le=3650)
 
 
 _cache: dict[str, BotSettings] = {}

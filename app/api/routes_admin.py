@@ -169,17 +169,13 @@ async def reset_site(site_id: str):
 
 @router.delete("/sites/{site_id}")
 async def delete_site(site_id: str):
-    """Disconnects a site: stops its crawl, deletes its scans and its configuration file.
-    Tickets and conversation statistics are kept (they can be deleted from the tickets page)."""
+    """A customer leaves: EVERYTHING of the bot is deleted (app/privacy.py): scans and knowledge base,
+    conversations and tickets, gaps and check questions, the ID list, settings, report files and its
+    configuration file. Dashboard users who had only this bot are switched off. It cannot be undone."""
     _site(site_id)
-    await stop_ingestion(site_id)
-    checkpoint.clear(site_id)
-    deleted = _delete_site_data(site_id, keep_faq=False)
-    from app.sites.settings import delete_bot_settings
+    from app.privacy import delete_bot_completely
 
-    with get_session() as s:
-        delete_bot_settings(s, site_id)
-    get_registry().remove(site_id)
+    deleted = await delete_bot_completely(site_id)
     return {"ok": True, "deleted": deleted}
 
 

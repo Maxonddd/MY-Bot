@@ -96,12 +96,50 @@ def _drop_broken_characters(engine: Engine) -> None:
         logging.getLogger(__name__).warning("could not clean broken characters", exc_info=True)
 
 
+def seal_plain_ids(engine: Engine) -> int:
+    """ID numbers stored by versions before 2026.12.06.13 as plain text (conversations, tickets): encrypted once
+    with the server key. Returns how many values were encrypted."""
+    import json
+
+    from app.api.mfa import seal
+    from app.db.models import SEALED
+
+    done = 0
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT id, visitor_id_number FROM conversations WHERE visitor_id_number IS NOT NULL "
+                                     "AND visitor_id_number != '' AND visitor_id_number NOT LIKE :p"),
+                                {"p": SEALED + "%"}).all()
+            for row_id, value in rows:
+                conn.execute(text("UPDATE conversations SET visitor_id_number = :v WHERE id = :id"),
+                             {"v": seal(value), "id": row_id})
+                done += 1
+            for row_id, raw in conn.execute(text("SELECT id, contact FROM tickets WHERE contact LIKE '%id_number%'")).all():
+                try:
+                    contact = json.loads(raw) if isinstance(raw, str) else raw
+                except ValueError:
+                    continue
+                value = (contact or {}).get("id_number") if isinstance(contact, dict) else None
+                if value and not str(value).startswith(SEALED):
+                    contact["id_number"] = seal(str(value))
+                    conn.execute(text("UPDATE tickets SET contact = :c WHERE id = :id"),
+                                 {"c": json.dumps(contact, ensure_ascii=False), "id": row_id})
+                    done += 1
+    except Exception:  # noqa: BLE001  (never block start-up over this; tried again on the next start)
+        logging.getLogger(__name__).warning("could not encrypt the stored ID numbers", exc_info=True)
+        return 0
+    if done:
+        logging.getLogger(__name__).info("encrypted %d stored ID number(s) with the server key", done)
+    return done
+
+
 def init_db(url: str | None = None) -> Engine:
     global _engine, _SessionLocal
     _engine = _make_engine(url or get_settings().database_url)
     Base.metadata.create_all(_engine)
     _add_missing_columns(_engine)
     _drop_broken_characters(_engine)
+    seal_plain_ids(_engine)
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, future=True)
     return _engine
 

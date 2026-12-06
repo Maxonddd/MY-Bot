@@ -284,7 +284,7 @@ MFA_SETUP_OPEN = (r"/me$", r"/logout$", r"/profile(/.*)?$")
 # Managers may do everything for their bots except these (bots are created and users are managed by
 # admins; managers may manage agent accounts only, checked in the users endpoints).
 ADMIN_ONLY = [(r"GET", r"/agents$"), (r"PUT", r"/agents/profile$"), (r"GET", r"/users/[^/]+/agent-profile$"),  # every agent's ratings; editing others' profiles
-              (r".*", r"/logs.*"), (r"POST", r"/sites/quick$"), (r"POST", r"/sites$"), (r"POST", r"/sites/reload$"), (r"POST|DELETE", r"/restart$"), (r"GET|POST", r"/share$"),
+              (r".*", r"/logs.*"), (r"POST", r"/sites/quick$"), (r"POST", r"/sites$"), (r"DELETE", r"/sites/[^/]+$"), (r"POST", r"/sites/reload$"), (r"POST|DELETE", r"/restart$"), (r"GET|POST", r"/share$"),
               (r".*", r"/security.*"), (r".*", r"/audit.*"), (r".*", r"/sessions.*")]  # + the audit log, everyone's sessions  # the block list and the security events
 
 
