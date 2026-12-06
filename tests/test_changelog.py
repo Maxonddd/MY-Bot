@@ -112,6 +112,7 @@ def test_an_edition_file_is_merged_in_version_order(tmp_path, monkeypatch):
         merged = [e["version"] for e in changelog.entries()]
         assert merged[:3] == [newest + ".2", newest + ".1", newest]
         assert changelog.latest_version() == newest + ".2"
+        assert changelog.edition() == "product"  # the dashboard shows "Product"
         assert len(merged) == len(core) + 2
         # a later core version is newer than the edition's entries built on the one before it
         assert changelog.version_key(newest + ".1") < changelog.version_key(newest[:-1] + str(int(newest[-1]) + 1))
@@ -129,6 +130,7 @@ def test_without_an_edition_file_only_the_core_is_shown(tmp_path, monkeypatch):
     try:
         assert changelog.entries() == changelog.core_entries()
         assert changelog.latest_version() == __version__
+        assert changelog.edition() == "core"  # the dashboard shows "ליבה"
     finally:
         for f in (changelog.edition_entries, changelog.entries):
             f.cache_clear()
