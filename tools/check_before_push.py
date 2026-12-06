@@ -27,6 +27,7 @@ FORBIDDEN_PATHS = [
     (re.compile(r"(^|/)\.env(\..+)?$"), "קובץ סביבה עם סיסמאות (רק .env.example שייך ל-git)"),
     (re.compile(r"^data/"), "התיקייה data: מסד הנתונים, המפתח של השרת וקבצים של ההתקנה"),
     (re.compile(r"^logs/"), "קובצי יומן של השרת"),
+    (re.compile(r"\.log$"), "קובץ יומן (למשל tools/tunnel.log)"),
     (re.compile(r"\.db(-wal|-shm|-journal)?$"), "מסד נתונים"),
     (re.compile(r"(^|/)access\.key$"), "המפתח של השרת"),
     (re.compile(r"^config/sites/(?!demo-college\.ya?ml$).+"), "בוט של לקוח (רק הדוגמה demo-college שייכת לקוד)"),

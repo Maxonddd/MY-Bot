@@ -6,6 +6,7 @@
 !.env.example
 data/
 logs/
+*.log
 *.db
 *.db-wal
 *.db-shm
