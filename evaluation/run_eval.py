@@ -63,9 +63,13 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
             final = None
             # A fresh conversation per question; hand-over disabled so we measure answers only.
             svc = ChatService(session, site.model_copy(update={"handoff": site.handoff.model_copy(update={"enabled": False})}))
+            # An organisation bot asks for an ID number before it answers: the evaluation measures the answers.
+            svc.bot = svc.bot.model_copy(update={"access": "open"})
             async for ev in svc.handle(q):
                 if ev["type"] == "final":
                     final = ev
+                elif final is None and ev["type"] in ("identify_required", "error"):
+                    final = {"kind": ev["type"], "text": ev.get("text", ""), "sources": []}
             answered = bool(final and final["kind"] == "answer")
             cited = [s["url"] for s in (final or {}).get("sources", [])]
             faith = None
