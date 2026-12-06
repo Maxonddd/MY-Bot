@@ -71,6 +71,7 @@
   .login-box { width: min(420px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-l); padding: 32px; }
   .brandmark { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
   .brandmark svg { flex: none; }
+  .brandmark .bm-name { white-space: nowrap; }
   .login-box h1 { font-size: 1.6rem; margin: 1.2rem 0 .3rem; }
   .login-box p { color: var(--soft); margin: 0 0 1.2rem; }
   .login-box form { display: grid; gap: .9rem; }
@@ -283,6 +284,12 @@
   .page-body h3 { margin: 6px 0 0; font-size: .95rem; }
   .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
   .filters .field { margin: 0; }
+  .filters .field > label { text-align: start; }
+  /* a row whose field has a help line under it: the boxes line up at their top, not at the help line */
+  .filters.top { align-items: start; }
+  .filters .btn-field { display: grid; gap: .3rem; }
+  .filters .btn-field > button { min-height: 2.68rem; }  /* as tall as the boxes beside it */
+  .filters .btn-field > .label-gap { visibility: hidden; font-weight: 500; font-size: .92rem; }
   .answer-box { background: var(--sunk); border-radius: var(--radius-m); padding: 8px 12px; margin-top: 6px; white-space: pre-wrap; font-size: .93rem; }
   .reason { margin-top: 6px; font-size: .9rem; }
   .reason b { font-weight: 500; }
@@ -402,6 +409,10 @@
   .wn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger, #ef4444); margin-inline-start: .45rem; vertical-align: middle; }
   .wn-dot[hidden] { display: none; }
   .app-ver { margin: 0; color: var(--soft); font-size: .8rem; }
+  /* which code this server runs: the core (the academic version) or the product edition */
+  .edition { margin-inline-start: auto; font-size: .72rem; font-weight: 600; line-height: 1; padding: .3rem .5rem;
+             border-radius: 999px; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
+  .edition.product { color: var(--brand); border-color: var(--brand); }
   /* two-step sign-in */
   .mfa-must { margin: 0 0 16px; }
   .pf-pass { display: grid; gap: 12px; max-width: 420px; }
@@ -953,7 +964,8 @@
   <aside class="side" id="sideNav">
     <div class="brandmark">
       <svg width="28" height="28" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="var(--brand)"/><path d="M9 11.5h16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9l-5 4v-4H9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" fill="#fff"/></svg>
-      ממשק נציגים
+      <span class="bm-name">ממשק נציגים</span>
+      <span class="edition" id="edition" hidden></span>
     </div>
     <div class="botpick"><label for="curBot">הבוט הפתוח</label><select id="curBot"></select></div>
     <nav aria-label="ניווט ראשי">
@@ -1130,7 +1142,10 @@
   function whatsNew(openAll) {
     return api("/api/v1/admin/changelog").then(function (r) {
       wn = r;
-      document.getElementById("appVer").textContent = "גרסה " + r.version;
+      var ed = r.edition === "product" ? "Product" : "ליבה", edEl = document.getElementById("edition");
+      document.getElementById("appVer").textContent = "גרסה " + r.version + " · " + ed;
+      edEl.textContent = ed; edEl.className = "edition " + (r.edition || "core"); edEl.hidden = false;
+      edEl.title = r.edition === "product" ? "הגרסה המסחרית (ענף product)" : "הליבה, הגרסה האקדמית (ענף main)";
       var unseen = wnUnseen();
       document.getElementById("wnDot").hidden = !unseen.length;
       if (openAll === true) wnShow(wn.entries, false);
@@ -1834,8 +1849,8 @@
         box.innerHTML = (r.open_bots.length ? '<div class="notice warn" role="alert"><b>בוטים שפתוחים להטמעה מכל אתר:</b> ' + r.open_bots.map(function (b) { return esc(b.name); }).join(", ") +
             '. רשימת האתרים המורשים שלהם ריקה, כך שכל אתר יכול להציג אותם. הוסיפו את כתובת האתר תחת <span class="ltr">allowed_origins</span> בקובץ ההגדרות של הבוט.</div>' : "") +
           '<section class="kb" aria-labelledby="sec1"><h2 id="sec1">חסימת כתובות IP</h2><p class="muted">כתובת חסומה לא מקבלת שום דבר מהשרת: לא צ\'אט ולא לוח בקרה. המחשב של השרת עצמו אף פעם לא נחסם. הכתובת שלך עכשיו: <span dir="ltr">' + esc(r.you) + "</span></p>" +
-          '<form id="secAdd" class="filters"><div class="field"><label for="secIp">כתובת או טווח</label><input id="secIp" class="ltr" required maxlength="64" placeholder="203.0.113.7" aria-describedby="secIpHelp"><span id="secIpHelp" class="muted" style="font-size:.85rem">טווח שלם: למשל <span dir="ltr">203.0.113.0/24</span></span></div>' +
-          '<div class="field"><label for="secNote">הערה</label><input id="secNote" maxlength="200" placeholder="למשל: שלח מאות הודעות"></div><button class="btn-main" type="submit">חסימה</button></form>' +
+          '<form id="secAdd" class="filters top"><div class="field"><label for="secIp">כתובת או טווח</label><input id="secIp" class="ltr" required maxlength="64" placeholder="203.0.113.7" aria-describedby="secIpHelp"><span id="secIpHelp" class="muted" style="font-size:.85rem">טווח שלם: למשל <span dir="ltr">203.0.113.0/24</span></span></div>' +
+          '<div class="field"><label for="secNote">הערה</label><input id="secNote" maxlength="200" placeholder="למשל: שלח מאות הודעות"></div><div class="btn-field"><span class="label-gap" aria-hidden="true">חסימה</span><button class="btn-main" type="submit">חסימה</button></div></form>' +
           '<div id="secBlocked"></div></section>' +
           '<section class="kb" aria-labelledby="sec2"><h2 id="sec2">אירועים אחרונים</h2><p class="muted">מגבלות שגולשים הגיעו אליהן, ניסיונות מאתרים לא מורשים וכתובות חסומות. נשמרים עד הפעלה מחדש של השרת, וגם ביומן השרת.</p><div id="secEvents"></div></section>' +
           '<section class="kb" aria-labelledby="sec4"><h2 id="sec4">חיבורים פעילים</h2><p class="muted">כל מי שמחובר עכשיו ללוח הבקרה, מכל מכשיר. ניתוק מסיים את החיבור מיד, והמשתמש יצטרך להיכנס שוב.</p><div id="secSessions" class="loading">טוען...</div></section>' +

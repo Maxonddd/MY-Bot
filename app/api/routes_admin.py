@@ -1247,7 +1247,8 @@ def changelog_list(request: Request):
             u = s.get(User, who.id)
             seen = u.seen_changelog if u else None
     rows = changelog.for_role(who.role)
-    return {"version": changelog.latest_version() or __version__, "core_version": __version__, "seen": seen,
+    return {"version": changelog.latest_version() or __version__, "core_version": __version__,
+            "edition": changelog.edition(), "seen": seen,
             "account": bool(who.id), "entries": rows,
             "unseen": [e["version"] for e in changelog.newer_than(rows, seen)]}
 

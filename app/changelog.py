@@ -52,6 +52,11 @@ def entries() -> list[dict]:
     return sorted(core_entries() + edition_entries(), key=lambda e: version_key(e.get("version")), reverse=True)
 
 
+def edition() -> str:
+    """"product" where the product edition's own changelog file exists, else "core" (the core alone)."""
+    return "product" if EDITION_PATH.exists() else "core"
+
+
 def latest_version() -> str:
     """What the dashboard shows as the version: the newest entry of either file."""
     rows = entries()
