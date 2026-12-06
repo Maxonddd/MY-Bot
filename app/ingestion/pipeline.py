@@ -267,6 +267,14 @@ async def ingest_site(session: Session, site: SiteConfig, *, embedder: Embedder 
     session.add(run)
     session.commit()
 
+    from app.ingestion.crawler import CLOUDFLARE_PATH
+
+    junk = session.scalars(select(Page).where(Page.site_id == site.id, Page.url.contains(CLOUDFLARE_PATH))).all()
+    if junk:  # Cloudflare's hidden pages (generated nonsense) read by an older version: never the site's own
+        for p in junk:
+            session.delete(p)
+        session.commit()
+        log.info("%s: removed %d Cloudflare pages (/cdn-cgi/) that an older version had read", site.id, len(junk))
     old_files = session.scalars(select(Page).where(Page.site_id == site.id, Page.content_type == "pdf")).all()
     if old_files:  # files crawled by an older version: files now come only from uploads
         for p in old_files:
@@ -498,9 +506,13 @@ async def ingest_site(session: Session, site: SiteConfig, *, embedder: Embedder 
             limit = max(cr.max_pages for cr in crawlers)
             notes.append(f"הסריקה הגיעה לתקרה של {limit:,} עמודים ונעצרה. העמודים שנקראו נשמרו, ושום דבר ממה שהבוט ידע "
                          "לא נמחק. אפשר לשנות את התקרה בהגדרות הבוט.")
-        traps = sum(sum(st.traps.values()) for st in stats)
+        hidden = sum(st.traps.get("cloudflare", 0) for st in stats)
+        traps = sum(sum(st.traps.values()) for st in stats) - hidden
         if traps:
             notes.append(f"דילגנו על {traps:,} כתובות שנראות כמו רשימות בלי סוף (לוחות שנה, מספרי עמודים, נתיבים חוזרים).")
+        if hidden:
+            notes.append(f"דילגנו על {hidden:,} קישורים נסתרים של Cloudflare (/cdn-cgi/), שרק בוטים רואים. הם לא חלק "
+                         "מהאתר, וסורק שנכנס אליהם מסומן כבוט.")
         if notes:
             run.error = " ".join(notes)
         if thin_pages > run.pages_seen * 0.6:

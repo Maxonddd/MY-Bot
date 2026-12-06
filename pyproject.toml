@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smart-website-chatbot"
-version = "2026.12.07.3"
+version = "2026.12.07.4"
 description = "Plug-and-play RAG chatbot that learns any public website and hands over to a human when needed (SCE final project CS-27-109)"
 readme = "README.md"
 requires-python = ">=3.10"
