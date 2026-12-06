@@ -10,6 +10,8 @@
 #                read, and every admin is locked out), the bots (data/sites), the restart notes.
 #   .env         the API key, the admin token and the settings.
 # Settings: /etc/chatbot/backup.conf (how many to keep, encryption, a copy outside this server).
+# Alerts: BACKUP_PING_URL in /opt/chatbot/.env (a healthchecks.io check): pinged when the backup starts, when it
+# succeeds and when it fails. If no ping arrives on time (the server is down, the timer stopped), you get an email.
 set -euo pipefail
 umask 077
 
@@ -21,11 +23,32 @@ KEEP_WEEKLY=4
 WEEKLY_DAY=7            # 1 = Monday ... 7 = Sunday
 AGE_RECIPIENT=""        # an age public key (age1...): the archive is encrypted, the private key stays elsewhere
 RCLONE_REMOTE=""        # e.g. b2:my-bucket/chatbot - a copy outside this server
+BACKUP_PING_URL=""      # e.g. https://hc-ping.com/<uuid>; usually set in .env (read below)
 # shellcheck source=/dev/null
 [ -f "$CONF" ] && . "$CONF"
+if [ -z "$BACKUP_PING_URL" ] && [ -f "$APP_DIR/.env" ]; then
+  BACKUP_PING_URL=$(grep -E '^BACKUP_PING_URL=' "$APP_DIR/.env" | tail -n1 | cut -d= -f2- | tr -d '"'"'"' \r' || true)
+fi
 
 say() { echo "[backup $(date '+%F %T')] $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
+
+# healthchecks.io: /start, then the plain address (success) or /fail, with the last lines as the message
+LOG=$(mktemp)
+exec > >(tee -a "$LOG") 2>&1
+ping_hc() { # suffix ("", /start, /fail)
+  [ -n "$BACKUP_PING_URL" ] || return 0
+  case "$BACKUP_PING_URL" in https://*) ;; *) echo "BACKUP_PING_URL must start with https://" >&2; return 0 ;; esac
+  curl -fsS -m 10 --retry 3 -o /dev/null --data-binary "$(tail -n 20 "$LOG")" "$BACKUP_PING_URL$1" || \
+    echo "could not reach $BACKUP_PING_URL (the backup itself is not affected)" >&2
+}
+finish() {
+  code=$?
+  if [ "$code" = 0 ]; then ping_hc ""; else ping_hc "/fail"; fi
+  rm -f "$LOG"
+}
+trap finish EXIT
+ping_hc "/start"
 
 command -v sqlite3 >/dev/null || die "sqlite3 is not installed (apt-get install sqlite3)"
 DATA="$APP_DIR/data"
@@ -40,7 +63,7 @@ case "$db" in /*) ;; *) db="$APP_DIR/${db#./}" ;; esac
 
 mkdir -p "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"; finish' EXIT
 mkdir -p "$work/chatbot/data"
 
 say "copying the database (live)..."

@@ -102,6 +102,34 @@ cd /opt/chatbot && sudo -u chatbot .venv/bin/python -m app.cli create-user maxim
 - **שחזור של גיבוי מוצפן:** `restore.sh <file>.age --identity chatbot-backup-key.txt`. בשרת חדש מוסיפים `--with-env`.
 - **כדאי לבדוק שחזור פעם אחת** על שרת ניסיון. אחרת אין דרך לדעת שהגיבויים באמת עובדים.
 
+## מעקב והתראות
+
+בלי התראות, אף אחד לא יודע שהשרת נפל או שהגיבוי נכשל. שני שירותים חינמיים סוגרים את זה:
+
+**1. הגיבוי הלילי (healthchecks.io):**
+1. נרשמים ב-https://healthchecks.io ויוצרים check חדש:
+   - Period: 1 day.
+   - Grace: 2 hours.
+   - בהתראות מוסיפים מייל, ואם רוצים גם טלגרם או וואטסאפ.
+2. מעתיקים את ה-Ping URL (`https://hc-ping.com/...`) לשורה הבאה ב-`/opt/chatbot/.env`:
+   ```
+   BACKUP_PING_URL=https://hc-ping.com/<המזהה שלכם>
+   ```
+3. בודקים: `sudo /opt/chatbot/deploy/backup.sh`. ב-healthchecks.io צריך להופיע ping ירוק.
+
+מה תקבלו מעכשיו:
+- **גיבוי שנכשל** שולח מייל מיד, יחד עם השורות האחרונות של היומן.
+- **אם לא הגיע אף ping בזמן**, למשל כי השרת כבוי, ה-timer נעצר או הדיסק מלא, גם אז מגיע מייל.
+
+**2. השרת עצמו (UptimeRobot או דומה):**
+1. נרשמים ב-https://uptimerobot.com ויוצרים מוניטור:
+   - Keyword monitor על `https://bot.example.com/health`.
+   - המילה: `ok`.
+   - בדיקה כל 5 דקות.
+2. ההתראה מגיעה כשהשרת לא עונה, כשתעודת ה-HTTPS לא תקינה, או כשהשירות נפל ולא קם.
+
+**3. עלויות Gemini:** ב-Google Cloud, תחת Billing ואז Budgets & alerts, מגדירים תקציב חודשי עם התראות ב-50%, 90% ו-100%. `DAILY_MESSAGES_PER_BOT` ב-`.env` מגביל את כמות ההודעות של כל בוט ביום.
+
 ## איכות החיפוש בלי reranker
 
 בשרת אין bge-m3 ו-bge-reranker. החיפוש ההיברידי משתמש ב-BM25 וב-embeddings של Gemini, ונקודות החיתוך של "השאלה לא קשורה לאתר" כוילו במקור על ה-reranker. לכן כדאי למדוד לפני שמוכרים ללקוח:
