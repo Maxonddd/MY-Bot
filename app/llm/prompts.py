@@ -24,6 +24,10 @@ class GenerationRequest:
     visitor_name: str = ""
     style: str = ""  # "" = the configured length, "overview" = an organised summary of a topic
     understood: str = ""  # the question as the understanding step read it (typos fixed, follow-up filled in)
+    # a message with several separate questions (app/chat/understand.py): each one, and which of them (1-based)
+    # no passage was found for
+    parts: list[str] = field(default_factory=list)
+    unanswered: list[int] = field(default_factory=list)
 
 
 LANGUAGE_NAMES = {"he": "Hebrew", "en": "English"}
@@ -80,6 +84,8 @@ LENGTH_RULES = {
     "short": "concisely: usually one to three sentences, or a short list when there are several items.",
     "fact": "in one or two sentences: the direct answer first, with the key figure in **bold**.",
     "normal": "in a friendly and concise way (up to about 120 words).",
+    "multi": ("question by question, in the order they were asked: one \"- \" bullet per question, one or two short "
+              "sentences each, the key fact in **bold**; at most about 160 words."),
 }
 REMINDER = {
     "overview": "(Give an organised overview of this topic, only from the passages, with citations: bold opening, "
@@ -87,6 +93,7 @@ REMINDER = {
     "short": "(Answer this question in your own words, short and well organised, only from the passages, with citations.)",
     "fact": "(Answer with the one fact that was asked, in one or two sentences, the direct answer first, with citations.)",
     "normal": "",
+    "multi": "(Answer every one of these questions, in order, one bullet each, only from the passages, with citations.)",
 }
 
 
@@ -103,7 +110,17 @@ def build_messages(req: GenerationRequest, length: str = "short") -> tuple[str, 
     msgs = [m for m in req.history[-6:] if m.get("content")]
     # Small local models follow a reminder next to the question better than one far up in the prompt.
     question = req.question
-    if req.understood and req.understood.strip() != req.question.strip():
+    if req.parts:
+        lines = []
+        for i, p in enumerate(req.parts, 1):
+            missing = " - no passage was found for this one" if i in req.unanswered else ""
+            lines.append(f"{i}. {p}{missing}")
+        question += ("\n(This message asks " + str(len(req.parts)) + " separate questions:\n" + "\n".join(lines) +
+                     "\nAnswer each of them. For a question the passages do not answer, write in its bullet that this "
+                     "is not on the site. For a question that asks your opinion or a judgement (\"the best\", \"the most "
+                     "famous\", \"in your opinion\"), say in its bullet that you answer only what the site says, and "
+                     "give what the site does say about it, if anything. Do not reply with " + NO_ANSWER + ".)")
+    elif req.understood and req.understood.strip() != req.question.strip():
         question += f"\n(Understood as: {req.understood})"
     only_last = ("(Answer ONLY this last message. The earlier messages were already answered: use them only to "
                  "understand what this one refers to, and never answer them again or sum them up.)") if msgs else ""

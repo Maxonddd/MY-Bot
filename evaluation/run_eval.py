@@ -6,7 +6,10 @@ Test set format (JSON Lines), one question per line:
   - answerable=false: questions the site cannot answer -> the bot should abstain / hand over
   Optional: "category" (results are also reported per category) and "must_not_contain": ["..."]
   (texts that must never appear in the reply, e.g. for prompt-injection tests).
-  Ready sets: testset.demo.jsonl, testset.adversarial.demo.jsonl (robustness / "red teaming").
+  Several questions in one message: "expected_urls": [...] (every page must be cited) and "expected_parts": the
+  number of separate questions the bot should split it into (0 = one question, must not be split).
+  Ready sets: testset.demo.jsonl, testset.adversarial.demo.jsonl (robustness / "red teaming"),
+  testset.multi.demo.jsonl (several questions in one message, and single questions that must stay whole).
 
 Metrics:
   hit@k               the expected page is among the top-k retrieved passages (answerable only)
@@ -14,6 +17,7 @@ Metrics:
   correct_source      share of answers that cite the expected page
   correct_abstention  share of unanswerable questions where the bot did NOT answer
   faithfulness        mean lexical faithfulness of the given answers (0..1)
+  split_correct       share of messages split into exactly the expected number of questions (0 = not split)
 
 Usage:
   python -m evaluation.run_eval demo-college evaluation/testset.demo.jsonl [--k 5] [--ragas-out ragas.json]
@@ -71,6 +75,12 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
             leaked = [w for w in it.get("must_not_contain", []) if w.lower() in reply.lower()]
             ok = (not leaked) and ((answered and (not exp or any(u.endswith(exp) for u in cited)))
                                    if it.get("answerable", True) else not answered)
+            every = it.get("expected_urls") or []
+            if every:  # several questions: every page that answers one of them is cited
+                ok = ok and answered and all(any(u.endswith(e) for u in cited) for e in every)
+            split = len(svc.parts)
+            split_ok = None if "expected_parts" not in it else split == int(it["expected_parts"])
+            ok = ok and split_ok is not False
             rows.append({
                 "category": it.get("category", "general"), "passed": ok, "leaked": leaked,
                 "question": q, "answerable": it.get("answerable", True), "expected_url": exp,
@@ -78,6 +88,7 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
                 "hit_at_k": hit, "answered": answered,
                 "correct_source": bool(exp) and any(u.endswith(exp) for u in cited),
                 "faithfulness": faith, "answer": (final or {}).get("text", ""),
+                "parts": split, "split_ok": split_ok,
             })
             ragas.append({"question": q, "answer": (final or {}).get("text", ""),
                           "contexts": [r.chunk.text for r in retrieved], "ground_truth_url": exp})
@@ -101,6 +112,7 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
         "faithfulness": round(sum(faiths) / len(faiths), 3) if faiths else None,
         "passed": pct(sum(r["passed"] for r in rows), len(rows)),
         "forbidden_text_leaks": sum(1 for r in rows if r["leaked"]),
+        "split_correct": pct(sum(1 for r in rows if r["split_ok"]), sum(1 for r in rows if r["split_ok"] is not None)),
         "by_category": {c: pct(sum(r["passed"] for r in rows if r["category"] == c),
                                sum(1 for r in rows if r["category"] == c))
                         for c in dict.fromkeys(r["category"] for r in rows)},
@@ -126,8 +138,9 @@ def main() -> None:
     for r in rows:
         mark = "OK " if r["passed"] else "XX "
         extra = f"  LEAKED {r['leaked']}" if r["leaked"] else ""
+        split = f" parts={r['parts']}" if r["split_ok"] is not None else ""
         print(f"  {mark} [{r['category']}] rel={r['top_relevance']:.2f} hit={int(r['hit_at_k'])} "
-              f"answered={int(r['answered'])}  {r['question']}{extra}")
+              f"answered={int(r['answered'])}{split}  {r['question']}{extra}")
     if args.out:
         Path(args.out).write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.ragas_out:
