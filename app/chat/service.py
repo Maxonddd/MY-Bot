@@ -167,6 +167,7 @@ class ChatService:
     def __init__(self, session: Session, site: SiteConfig, *, embedder: Embedder | None = None,
                  llm: LLMProvider | None = None, internal: bool = False):
         self.stage = "start"  # the step being done now, for the log when a visitor disconnects (turns.py)
+        self.parts: list[str] = []  # the separate questions the last message was split into (evaluation, logs)
         self.internal = internal  # a test question of the bot itself (check questions, the end-to-end report)
         self.session = session
         self.site = site
@@ -758,6 +759,21 @@ class ChatService:
         # "database is locked".
         self._release()
         self.stage = "search"
+        if u.parts and u.intent not in ("chat", "person"):
+            # Several separate questions in one message: each is searched on its own, so every one of them gets
+            # passages (one search for the whole message gave all its places to the most specific question).
+            parts = [p for p in (strip_pii_labels(p) if hidden else p for p in u.parts) if p.strip()]
+            results, flags = await asyncio.to_thread(self._search_parts, parts)
+            log.info("several questions: %d, answered on the site: %s", len(parts),
+                     [i + 1 for i, ok in enumerate(flags) if ok])
+            if any(flags):
+                self.parts = parts
+                async for ev in self._generate(conv, text, results, int((time.perf_counter() - t0) * 1000),
+                                               style="multi", understood=u.question if u.ok else "", parts=parts,
+                                               unanswered=[i + 1 for i, ok in enumerate(flags) if not ok]):
+                    yield ev
+                return
+            # none of them is on the site: the message is handled as one question below (a question back, a person)
         # In a worker thread: the re-ranker can take seconds on a CPU, and meanwhile the server (other chats,
         # the dashboard) must keep answering.
         found = await asyncio.to_thread(self.retriever.search, self.site.id, queries, judge_query=judge,
@@ -811,6 +827,27 @@ class ChatService:
         for ev in self._abstain(conv, confidence, results, retrieval_ms=retrieval_ms,
                                 near=gate / 3 if judged else None):
             yield ev
+
+    PER_PART = 3  # passages for each separate question of a message
+    MAX_PASSAGES_MULTI = 10
+
+    def _search_parts(self, parts: list[str]) -> tuple[list[RetrievedChunk], list[bool]]:
+        """Each separate question searched alone, with its own gate: its best passages and whether the site answers
+        it. The passages of all of them together, in the order of the questions, without repeats."""
+        offline = self.llm.name.startswith("offline")
+        results: list[RetrievedChunk] = []
+        seen: set[str] = set()
+        flags: list[bool] = []
+        for part in parts:
+            found = self.retriever.search(self.site.id, [part], k=self.PER_PART, judge_query=part,
+                                          knowledge=self.bot.knowledge_mode)
+            ok = found.answers(offline, loose=False)
+            flags.append(ok)
+            for r in found.results if ok else []:
+                if r.chunk.id not in seen:
+                    seen.add(r.chunk.id)
+                    results.append(r)
+        return results[: self.MAX_PASSAGES_MULTI], flags
 
     REWORK = {
         "shorter": ("fact", "Say your previous answer again, much shorter: only the main point, in one or two sentences."),
@@ -1161,12 +1198,14 @@ class ChatService:
 
     async def _generate(self, conv: Conversation, text: str, results: list[RetrievedChunk],
                         retrieval_ms: int | None = None, style: str = "", understood: str = "",
-                        ungrounded_reply: str | None = None) -> AsyncIterator[dict]:
+                        ungrounded_reply: str | None = None, parts: list[str] | None = None,
+                        unanswered: list[int] | None = None) -> AsyncIterator[dict]:
         self.stage = "writing the answer"
         passages = [Passage(i + 1, r.citation["title"], r.chunk.url, r.chunk.text) for i, r in enumerate(results)]
         req = GenerationRequest(question=text, language=conv.language, site_name=self._display_name(conv.language),
                                 passages=passages, history=self._history(conv, answers_only=True), visitor_name=conv.visitor_name or "",
-                                style=style, understood=understood)
+                                style=style, understood=understood, parts=list(parts or []),
+                                unanswered=list(unanswered or []))
 
         self._release()  # nothing open while the model writes
         answer, held = "", ""

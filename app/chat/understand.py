@@ -6,6 +6,12 @@ things in plain lines:
     INTENT: site | general | other | person | chat
     QUESTION: the visitor's question as a complete sentence, typos fixed, follow-ups filled in
     SEARCH: a short search phrase in the website's words   (zero to three lines)
+    PART: one of several separate questions in the message   (only when there are two to four of them)
+
+A message with several separate questions ("when was X founded, by whom, and what do you study in Y?") is split
+into PART lines in the same AI call, so a plain question costs nothing more. A split is used only when the
+message itself looks like several questions (`separate_questions`): "when and where do I register" asks two
+details of one thing, and stays one question even if the model splits it.
 
 Safety does not depend on this step being right:
 - the visitor's own words are ALWAYS searched as well, so a wrong rewrite can only add candidates;
@@ -36,7 +42,9 @@ UNDERSTAND = (
     "INTENT: <one word>\n"
     "QUESTION: <the visitor's question as one complete sentence>\n"
     "SEARCH: <a short search phrase>\n"
-    "SEARCH: <another short search phrase, optional>\n\n"
+    "SEARCH: <another short search phrase, optional>\n"
+    "PART: <only if the message asks several separate questions: one of them>\n"
+    "PART: <the next one>\n\n"
     "INTENT is one of:\n"
     "site - asks about {site} or anything whose answer could be specific to it (services, prices, dates, "
     "hours, people, history, contact, location, jobs, how to do something there). When in doubt: site.\n"
@@ -49,11 +57,17 @@ UNDERSTAND = (
     "what a follow-up refers to from the conversation. Never add a detail the visitor did not ask about, and "
     "never answer the question.\n"
     "SEARCH: up to three short phrases (2-6 words) with the words a website would use for this, in "
-    "{language}. Leave them out for chat and person."
+    "{language}. Leave them out for chat and person.\n"
+    "PART: ONLY when the message asks two to four DIFFERENT questions that each need their own answer (\"when "
+    "was it founded, who founded it, and what is studied in computer science?\"): one PART line per question, "
+    "in order, each a complete question in {language} with the subject filled in. Several details of the SAME "
+    "thing are one question, never split (\"when and where do I register?\", \"what are the hours and the "
+    "address of the library?\"). For one question, write no PART line at all."
 )
 
 # A label anywhere in a line ("1. INTENT: site", "**QUESTION:** ..."); markdown is removed first.
-_LINE = re.compile(r"\b(INTENT|QUESTION|SEARCH(?:ES)?)\s*[:：]\s*(.*?)\s*$", re.I | re.M)
+_LINE = re.compile(r"\b(INTENT|QUESTION|SEARCH(?:ES)?|PARTS?)\s*[:：]\s*(.*?)\s*$", re.I | re.M)
+MAX_PARTS = 4
 _MARKDOWN = re.compile(r"[*_`#>]+")
 _SPLIT = re.compile(r"\s*[,;|،]\s*|\s+/\s+")
 
@@ -64,6 +78,7 @@ class Understanding:
     question: str = ""
     searches: list[str] = field(default_factory=list)
     ok: bool = False  # False: the AI step was skipped or failed, the message is used as written
+    parts: list[str] = field(default_factory=list)  # separate questions in one message (2-4), else empty
 
     def queries(self, original: str) -> list[str]:
         """What is searched: the visitor's own words first (always), then the understood question and the
@@ -78,7 +93,8 @@ def parse(out: str, original: str) -> Understanding:
     found: dict[str, list[str]] = {}
     for key, value in _LINE.findall(_MARKDOWN.sub("", out or "")):
         value = value.strip().strip('"\'״').strip()
-        key = "SEARCH" if key.upper().startswith("SEARCH") else key.upper()
+        key = ("SEARCH" if key.upper().startswith("SEARCH") else "PART" if key.upper().startswith("PART")
+               else key.upper())
         if not value:
             continue
         if key == "SEARCH":
@@ -91,7 +107,47 @@ def parse(out: str, original: str) -> Understanding:
         return Understanding(question=original)
     question = (found.get("QUESTION") or [original])[0][:300]
     searches = list(dict.fromkeys(s[:120] for s in (found.get("SEARCH") or [])))[:3]
-    return Understanding(intent=intent, question=question, searches=searches, ok=True)
+    parts = list(dict.fromkeys(p[:300] for p in (found.get("PART") or []) if len(p) >= 4))[:MAX_PARTS]
+    if len(parts) < 2 or separate_questions(original) < 2:
+        parts = []  # one question (or the message does not look like several): answered as one
+    return Understanding(intent=intent, question=question, searches=searches, ok=True, parts=parts)
+
+
+# Words that open a question (also with the Hebrew "and" in front: "ומה", "ומתי"). The weak ones ("is", "can",
+# "האם") open a question only right after a comma, a question mark or "and"; inside a sentence they are just words.
+_QUESTION_OPENERS = {"מה", "מהו", "מהי", "מהם", "מהן", "מי", "איך", "כיצד", "איפה", "היכן", "מתי", "למה", "מדוע", "כמה",
+                     "אילו", "איזה", "איזו", "מאיפה", "לאן", "what", "how", "where", "when", "why", "who", "which",
+                     "whom", "whose"}
+_WEAK_OPENERS = {"האם", "is", "are", "can", "do", "does", "will", "should"}
+_FILLER = {"ו", "and", "also", "גם", "או", "or", "the", "a", "an", "לדעתך", "בעצם", "please", "בבקשה", "שלום", "היי",
+           "הי", "hi", "hello", "hey", "תודה", "thanks"}
+
+
+def separate_questions(text: str) -> int:
+    """How many separate questions the message itself looks like (no AI): a question word starts a new question
+    only after the previous one already asked about something. "מתי ואיפה נרשמים" -> 1 (two details of one
+    thing); "מה שעות הפתיחה ומה הטלפון" -> 2; "מתי נוסד X, על ידי מי, מה לומדים ב-Y" -> 3 or more. A question
+    mark or a comma after a question with content also ends it."""
+    count, content, after_break = 0, False, True
+    for token in re.findall(r"[\w\u0590-\u05ff'\"״-]+|[?,;؟\n]", (text or "").lower()):
+        if token in "?,;؟\n":
+            if content:
+                count, content = count + 1, False
+            after_break = True
+            continue
+        joined = token.startswith("ו") and (token[1:] in _QUESTION_OPENERS or token[1:] in _WEAK_OPENERS)
+        word = token[1:] if joined else token
+        if word in _QUESTION_OPENERS or (word in _WEAK_OPENERS and (after_break or joined)):
+            if content:
+                count, content = count + 1, False
+            after_break = False
+            continue
+        if word in ("ו", "and"):
+            after_break = True
+            continue
+        if word not in _FILLER and len(word) > 1:
+            content, after_break = True, False
+    return count + (1 if content else 0)
 
 
 _ASK_WORDS = {"מה", "מהו", "מהי", "מהם", "מהן", "מי", "איך", "כיצד", "איפה", "היכן", "מתי", "למה", "מדוע", "כמה", "האם",
@@ -152,6 +208,6 @@ async def understand(llm, text: str, *, site_name: str, names: str, lang: str, h
             # when it has no answer (or the visitor asks for one).
             log.info("understanding said person, but the message asks about a role: searching the site first")
             u = Understanding(intent="site", question=u.question, searches=u.searches or [], ok=u.ok)
-    log.info("understood: intent=%s question=%r searches=%s%s", u.intent, u.question, u.searches,
-             "" if u.ok else " (unreadable reply, used as written)")
+    log.info("understood: intent=%s question=%r searches=%s%s%s", u.intent, u.question, u.searches,
+             f" parts={u.parts}" if u.parts else "", "" if u.ok else " (unreadable reply, used as written)")
     return u

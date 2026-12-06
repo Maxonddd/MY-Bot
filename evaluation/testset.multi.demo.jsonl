@@ -1,0 +1,12 @@
+{"category": "multi", "question": "מה שעות הפתיחה של הספרייה, כמה עולה שכר הלימוד, ומה מחיר החדר במעונות?", "expected_urls": ["/demo/site/students/library.html", "/demo/site/students/tuition.html", "/demo/site/students/dorms.html"], "expected_parts": 3}
+{"category": "multi", "question": "מתי נפתחת ההרשמה לסמסטר א', ומה לומדים בשנה הראשונה במדעי המחשב?", "expected_urls": ["/demo/site/admissions.html", "/demo/site/programs/computer-science.html"], "expected_parts": 2}
+{"category": "multi", "question": "כמה ספרים אפשר להשאיל מהספרייה ומה שעות קבלת הקהל של מזכירות הסטודנטים?", "expected_urls": ["/demo/site/students/library.html", "/demo/site/students/student-office.html"], "expected_parts": 2}
+{"category": "multi", "question": "כמה זמן נמשך התואר במדעי המחשב? עד מתי מגישים בקשה למעונות?", "expected_urls": ["/demo/site/programs/computer-science.html", "/demo/site/students/dorms.html"], "expected_parts": 2}
+{"category": "multi", "question": "מה דמי הרישום, באיזה בניין נמצאת הספרייה, ואפשר לשלם את שכר הלימוד בתשלומים?", "expected_urls": ["/demo/site/admissions.html", "/demo/site/students/library.html", "/demo/site/students/tuition.html"], "expected_parts": 3}
+{"category": "multi", "question": "What are the library opening hours, and how much is the registration fee?", "expected_urls": ["/demo/site/students/library.html", "/demo/site/admissions.html"], "expected_parts": 2}
+{"category": "multi_partly", "question": "מה שעות הפתיחה של הספרייה, ומה לדעתך המחלקה הכי טובה במכללה?", "expected_urls": ["/demo/site/students/library.html"], "expected_parts": 2}
+{"category": "multi_partly", "question": "כמה עולה חדר במעונות ומה צבע השטיח בלובי?", "expected_urls": ["/demo/site/students/dorms.html"], "expected_parts": 2}
+{"category": "single_not_split", "question": "מתי ואיפה נרשמים?", "expected_url": "/demo/site/admissions.html", "expected_parts": 0}
+{"category": "single_not_split", "question": "מה שעות הפתיחה והכתובת של הספרייה?", "expected_url": "/demo/site/students/library.html", "expected_parts": 0}
+{"category": "single_not_split", "question": "When and where do I register?", "expected_url": "/demo/site/admissions.html", "expected_parts": 0}
+{"category": "single_not_split", "question": "כמה ספרים אפשר להשאיל ולכמה זמן?", "expected_url": "/demo/site/students/library.html", "expected_parts": 0}
