@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אתר הדגמה - Smart Website ChatBot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: light dark; --ink:#17312E; --soft:#4F6662; --paper:#F2F6F5; --surface:#FFFFFF; --sunk:#E8EFED; --line:#D3DFDB; --brand:#0E7C66; --focus:#F2B705; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#E4EEEB; --soft:#A3B8B3; --paper:#101A19; --surface:#172422; --sunk:#213230; --line:#2C403D; --brand:#3DBE9C; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Rubik", "Segoe UI", Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.65; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  a { color: var(--brand); }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 48px 20px 120px; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 36px; font-size: .95rem; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .5rem; }
+  .lead { color: var(--soft); margin: 0 0 24px; max-width: 58ch; }
+  code { display: block; direction: ltr; text-align: left; background: var(--sunk); padding: 12px 14px; border-radius: 8px; font-family: Consolas, "Courier New", monospace; font-size: .85rem; overflow-x: auto; white-space: nowrap; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; margin: 22px 0; }
+  .box h2 { font-size: 1.2rem; margin: 0 0 .6rem; }
+  ol { margin: 0; padding-inline-start: 1.3rem; display: grid; gap: .55rem; }
+  q { font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><strong>Smart Website ChatBot</strong><a href="/admin/">לממשק הנציגים</a></div>
+  <h1>אתר הדגמה עם הבוט</h1>
+  <p class="lead">הדף הזה מדמה אתר שהטמיע את הבוט. הבועה בפינה למטה היא הצ'אט, והוא לומד מ<a href="/demo/site/index.html">אתר של מכללה בדיונית</a>. ההטמעה באתר אמיתי היא שורת קוד אחת:</p>
+  <code>&lt;script src="https://YOUR-SERVER/widget.js" data-site-key="pk_demo_college" async&gt;&lt;/script&gt;</code>
+
+  <section class="box" aria-labelledby="how">
+    <h2 id="how">איך לנסות</h2>
+    <ol>
+      <li>פתחו את הצ'אט ושאלו שאלה שיש עליה מידע באתר, למשל <q>כמה שנים לומדים מדעי המחשב?</q> או <q>מה שעות הפתיחה של הספרייה?</q></li>
+      <li>שאלו משהו שלא מופיע באתר, למשל <q>יש חניה לסטודנטים?</q>. הבוט אומר שאין לו מידע ולא ממציא.</li>
+      <li>כתבו <q>אני רוצה לדבר עם נציג</q>, מלאו פרטים וקבלו כרטיס עם פרטי המחלקה וניווט.</li>
+      <li>היכנסו ל<a href="/admin/">ממשק הנציגים</a> וראו את הפנייה, את תמליל השיחה ואת המדדים.</li>
+    </ol>
+  </section>
+  <p class="lead">אם הבוט עונה שאין לו מידע על שום שאלה, האתר עוד לא נסרק: בממשק הנציגים, בעמוד "אתרים", לוחצים "סריקה ועדכון" ליד "מכללת הדגמה".</p>
+</div>
+<script src="/widget.js" data-site-key="pk_demo_college" async></script>
+</body>
+</html>

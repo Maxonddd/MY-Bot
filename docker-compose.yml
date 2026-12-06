@@ -1,0 +1,13 @@
+services:
+  chatbot:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file: .env
+    volumes:
+      - chatbot-data:/srv/app/data          # SQLite database
+      - ./config/sites:/srv/app/config/sites  # site configurations (edit without rebuilding)
+    restart: unless-stopped
+
+volumes:
+  chatbot-data:

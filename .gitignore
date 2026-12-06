@@ -1,0 +1,38 @@
+# Before every push: python tools/check_before_push.py  (or once: --install, and it runs by itself)
+
+# secrets and this machine's data
+.env
+.env.*
+!.env.example
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+access.key
+
+# bots created on a machine (a customer's data): only the demo is part of the code.
+# On a server, SITES_DIR=data/sites keeps them inside data/.
+config/sites/*
+!config/sites/demo-college.yaml
+
+# reports made by runs
+evaluation/results/
+compare_results/
+ragas*.json
+results*.json
+
+# downloaded programs only (our scripts in tools/ are part of the code)
+tools/cloudflared*
+
+# Python, editors
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

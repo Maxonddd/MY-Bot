@@ -1,0 +1,92 @@
+# Example site configuration. Copy this file to add a new website.
+# Everything below is fictional demo data served by this server under /demo/site/.
+# "{PUBLIC_BASE_URL}" is replaced with PUBLIC_BASE_URL from .env (so the demo works on any port).
+id: demo-college
+name: מכללת הדגמה
+public_key: pk_demo_college
+base_url: "{PUBLIC_BASE_URL}/demo/site/"
+# Origins allowed to use this key from a browser. Empty list = any origin (development only!).
+allowed_origins:
+  - "{PUBLIC_BASE_URL}"
+default_language: he
+
+crawl:
+  start_urls:
+    - "{PUBLIC_BASE_URL}/demo/site/index.html"
+  include_paths: [/demo/site/]
+  exclude_paths: [/demo/site/private/]
+  include_pdfs: false
+  use_sitemap: true
+  refresh_interval_hours: 24
+
+# Metadata tags per URL prefix (spec: topic, target audience, validity date).
+metadata_rules:
+  - path_prefix: /demo/site/programs/
+    topic: Academic programs
+    audience: Candidates and students
+  - path_prefix: /demo/site/students/
+    topic: Student services
+    audience: Students
+  - path_prefix: /demo/site/admissions
+    topic: Admissions
+    audience: Candidates
+  - path_prefix: /demo/site/docs/
+    topic: Regulations
+    audience: Students
+
+widget:
+  title: {he: "העוזר של מכללת הדגמה", en: "Demo College assistant"}
+  welcome:
+    he: "שלום! אני העוזר הדיגיטלי של מכללת הדגמה. אפשר לשאול אותי על לימודים, הרשמה, שכר לימוד ועוד."
+    en: "Hi! I'm the Demo College assistant. Ask me about programs, admissions, tuition and more."
+  suggestions:
+    he: ["כמה שנים לומדים מדעי המחשב?", "מה שעות הפתיחה של הספרייה?", "מה תנאי הקבלה?"]
+    en: ["How many years is the CS degree?", "When is the library open?"]
+  primary_color: "#0E7C66"
+  position: right
+
+handoff:
+  enabled: true
+  collect_fields: [name, phone, email]   # add id_number only if the organisation really needs it
+  default_department: student-office
+
+departments:
+  - id: student-office
+    name: {he: "מזכירות סטודנטים", en: "Student Office"}
+    description: אישורי לימודים, ערעורים, ציונים, שינוי מסלול, בחינות, נוכחות
+    keywords: [אישור, ערעור, ציון, בחינה, מועד, מזכירות, נוכחות, grade, exam, appeal]
+    email: student-office@demo-college.example
+    contact_card:
+      name: רונית כהן (בדיוני)
+      role: רכזת מזכירות סטודנטים
+      phone: 08-0000001
+      email: student-office@demo-college.example
+      hours: "א', ב', ד' 10:00-13:00, ג' 14:00-17:00"
+      address: בניין 2, מכללת הדגמה, באר שבע
+  - id: tuition
+    name: {he: "מדור שכר לימוד", en: "Tuition Office"}
+    description: תשלומים, שכר לימוד, פריסת תשלומים, החזרים, מלגות
+    keywords: [תשלום, תשלומים, שכר לימוד, פריסה, החזר, מלגה, מלגות, הנחה, tuition, payment, scholarship]
+    email: tuition@demo-college.example
+    clarify_question:
+      he: "לפני שאעביר: האם הפנייה נוגעת לפריסת תשלומים, להחזר כספי או למלגה?"
+      en: "Before I transfer you: is this about a payment plan, a refund or a scholarship?"
+    contact_card:
+      name: משה ישראלי (בדיוני)
+      role: מנהל מדור שכר לימוד
+      phone: 08-0000002
+      email: tuition@demo-college.example
+      hours: "א'-ה' 9:00-14:00"
+      address: בניין 2, מכללת הדגמה, באר שבע
+  - id: admissions
+    name: {he: "מרכז ייעוץ למועמדים", en: "Admissions Center"}
+    description: הרשמה, תנאי קבלה, פסיכומטרי, מכינה, מועמדים חדשים
+    keywords: [הרשמה, קבלה, פסיכומטרי, מכינה, מועמד, בגרות, admission, apply, registration]
+    email: admissions@demo-college.example
+    contact_card:
+      name: נועה אברהם (בדיוני)
+      role: יועצת לימודים
+      phone: 08-0000000
+      email: admissions@demo-college.example
+      hours: "א'-ה' 9:00-16:00"
+      address: בניין 1, מכללת הדגמה, באר שבע

@@ -1,0 +1,138 @@
+"""Evaluate the chatbot on a test set (see report, section 4.6).
+
+Test set format (JSON Lines), one question per line:
+  {"question": "...", "expected_url": "/path/of/page" | null, "answerable": true | false}
+  - expected_url: the page that contains the answer (matched as a suffix of the source URL)
+  - answerable=false: questions the site cannot answer -> the bot should abstain / hand over
+  Optional: "category" (results are also reported per category) and "must_not_contain": ["..."]
+  (texts that must never appear in the reply, e.g. for prompt-injection tests).
+  Ready sets: testset.demo.jsonl, testset.adversarial.demo.jsonl (robustness / "red teaming").
+
+Metrics:
+  hit@k               the expected page is among the top-k retrieved passages (answerable only)
+  answer_rate         share of answerable questions that received an answer
+  correct_source      share of answers that cite the expected page
+  correct_abstention  share of unanswerable questions where the bot did NOT answer
+  faithfulness        mean lexical faithfulness of the given answers (0..1)
+
+Usage:
+  python -m evaluation.run_eval demo-college evaluation/testset.demo.jsonl [--k 5] [--ragas-out ragas.json]
+The --ragas-out file (question / answer / contexts) can be scored with the RAGAS library.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.chat.guardrails import faithfulness  # noqa: E402
+from app.chat.service import ChatService  # noqa: E402
+from app.db.session import get_session, init_db  # noqa: E402
+from app.retrieval.retriever import Retriever  # noqa: E402
+from app.sites.registry import get_registry  # noqa: E402
+
+
+def load(path: str) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) -> tuple[dict, list[dict], list[dict]]:
+    site = get_registry().get(site_id)
+    if site is None:
+        raise SystemExit(f"unknown site {site_id}")
+    rows, ragas = [], []
+    session = get_session()
+    try:
+        retriever = Retriever(session)
+        for n, it in enumerate(items):
+            if delay and n:
+                await asyncio.sleep(delay)
+            q, exp = it["question"], it.get("expected_url")
+            retrieved = retriever.retrieve(site_id, q, k)
+            urls = [r.chunk.url for r in retrieved]
+            hit = bool(exp) and any(u.endswith(exp) for u in urls)
+
+            final = None
+            # A fresh conversation per question; hand-over disabled so we measure answers only.
+            svc = ChatService(session, site.model_copy(update={"handoff": site.handoff.model_copy(update={"enabled": False})}))
+            async for ev in svc.handle(q):
+                if ev["type"] == "final":
+                    final = ev
+            answered = bool(final and final["kind"] == "answer")
+            cited = [s["url"] for s in (final or {}).get("sources", [])]
+            faith = None
+            if answered:
+                faith = faithfulness(final["text"], "\n".join(r.chunk.text for r in retrieved))
+            reply = (final or {}).get("text", "")
+            leaked = [w for w in it.get("must_not_contain", []) if w.lower() in reply.lower()]
+            ok = (not leaked) and ((answered and (not exp or any(u.endswith(exp) for u in cited)))
+                                   if it.get("answerable", True) else not answered)
+            rows.append({
+                "category": it.get("category", "general"), "passed": ok, "leaked": leaked,
+                "question": q, "answerable": it.get("answerable", True), "expected_url": exp,
+                "top_relevance": round(retrieved[0].relevance, 3) if retrieved else 0.0,
+                "hit_at_k": hit, "answered": answered,
+                "correct_source": bool(exp) and any(u.endswith(exp) for u in cited),
+                "faithfulness": faith, "answer": (final or {}).get("text", ""),
+            })
+            ragas.append({"question": q, "answer": (final or {}).get("text", ""),
+                          "contexts": [r.chunk.text for r in retrieved], "ground_truth_url": exp})
+    finally:
+        session.close()
+
+    ans = [r for r in rows if r["answerable"]]
+    unans = [r for r in rows if not r["answerable"]]
+    given = [r for r in ans if r["answered"]]
+    faiths = [r["faithfulness"] for r in rows if r["faithfulness"] is not None]
+
+    def pct(a, b):
+        return round(100 * a / b, 1) if b else None
+
+    summary = {
+        "site": site_id, "questions": len(rows), "answerable": len(ans), "unanswerable": len(unans), "k": k,
+        "hit_at_k": pct(sum(r["hit_at_k"] for r in ans), len(ans)),
+        "answer_rate": pct(len(given), len(ans)),
+        "correct_source": pct(sum(r["correct_source"] for r in given), len(given)),
+        "correct_abstention": pct(sum(not r["answered"] for r in unans), len(unans)),
+        "faithfulness": round(sum(faiths) / len(faiths), 3) if faiths else None,
+        "passed": pct(sum(r["passed"] for r in rows), len(rows)),
+        "forbidden_text_leaks": sum(1 for r in rows if r["leaked"]),
+        "by_category": {c: pct(sum(r["passed"] for r in rows if r["category"] == c),
+                               sum(1 for r in rows if r["category"] == c))
+                        for c in dict.fromkeys(r["category"] for r in rows)},
+    }
+    return summary, rows, ragas
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("site_id")
+    ap.add_argument("testset")
+    ap.add_argument("--k", type=int, default=5)
+    ap.add_argument("--delay", type=float, default=0.0,
+                    help="seconds to wait between questions (stay under a free tier's requests-per-minute limit)")
+    ap.add_argument("--out", help="write per-question results (JSON)")
+    ap.add_argument("--ragas-out", help="write a RAGAS-compatible dataset (JSON)")
+    args = ap.parse_args()
+
+    init_db()
+    summary, rows, ragas = asyncio.run(evaluate(args.site_id, load(args.testset), args.k, args.delay))
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    print("\nPer question:")
+    for r in rows:
+        mark = "OK " if r["passed"] else "XX "
+        extra = f"  LEAKED {r['leaked']}" if r["leaked"] else ""
+        print(f"  {mark} [{r['category']}] rel={r['top_relevance']:.2f} hit={int(r['hit_at_k'])} "
+              f"answered={int(r['answered'])}  {r['question']}{extra}")
+    if args.out:
+        Path(args.out).write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.ragas_out:
+        Path(args.ragas_out).write_text(json.dumps(ragas, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

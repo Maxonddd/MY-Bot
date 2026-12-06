@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ניסוי הבוט - Smart Website ChatBot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: light dark; --ink:#17312E; --soft:#4F6662; --paper:#F2F6F5; --surface:#FFFFFF; --sunk:#E8EFED; --line:#D3DFDB;
+    --brand:#0E7C66; --brand-ink:#FFFFFF; --brand-wash:#DDF0EA; --danger:#B42318; --danger-wash:#FDE8E6; --focus:#F2B705; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#E4EEEB; --soft:#A3B8B3; --paper:#101A19; --surface:#172422; --sunk:#213230; --line:#2C403D;
+    --brand:#3DBE9C; --brand-ink:#062019; --brand-wash:#1D3B34; --danger:#FF8A7E; --danger-wash:#43201C; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Rubik", "Segoe UI", Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.6; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  a { color: var(--brand); }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 48px 20px 120px; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 36px; font-size: .95rem; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .4rem; }
+  .lead { color: var(--soft); margin: 0 0 28px; max-width: 58ch; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin-bottom: 18px; }
+  form { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .field { display: grid; gap: .3rem; flex: 1; min-width: 220px; }
+  label { font-weight: 500; font-size: .92rem; }
+  input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: .55rem .7rem; direction: ltr; }
+  button { font: inherit; font-weight: 500; background: var(--brand); color: var(--brand-ink); border: 0; border-radius: 6px; padding: .58rem 1.1rem; cursor: pointer; }
+  .help { color: var(--soft); font-size: .88rem; margin: .7rem 0 0; }
+  .ready { background: var(--brand-wash); border-color: transparent; }
+  .ready h2 { margin: 0 0 .3rem; font-size: 1.15rem; }
+  .ready p { margin: 0; }
+  .bad { background: var(--danger-wash); color: var(--danger); border-color: transparent; }
+  .ideas { margin: .8rem 0 0; padding-inline-start: 1.2rem; color: var(--soft); }
+  .pointer { position: fixed; bottom: 92px; right: 22px; background: var(--ink); color: var(--paper); padding: .5rem .8rem; border-radius: 10px; font-size: .9rem; }
+  .pointer::after { content: ""; position: absolute; bottom: -7px; right: 24px; border: 7px solid transparent; border-bottom: 0; border-top-color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><strong>Smart Website ChatBot</strong><a href="/admin/#sites">לממשק הנציגים</a></div>
+  <h1 id="title">ניסוי הבוט</h1>
+  <p class="lead">הדף הזה מתנהג כמו האתר שמטמיע את הבוט. הבוט עונה רק ממה שנסרק מהאתר המחובר, ואם המידע לא שם הוא אומר את זה ומציע נציג.</p>
+
+  <div class="box">
+    <form id="f">
+      <div class="field">
+        <label for="key">המפתח הציבורי של האתר</label>
+        <input id="key" placeholder="pk_..." autocomplete="off" required aria-describedby="keyHelp">
+      </div>
+      <button type="submit">טעינת הבוט</button>
+    </form>
+    <p class="help" id="keyHelp">בממשק הנציגים, בעמוד "אתרים", הכפתור "ניסוי הבוט" פותח את הדף הזה עם המפתח הנכון.</p>
+  </div>
+  <div id="info" class="box" role="status" hidden></div>
+</div>
+<div class="pointer" id="pointer" hidden aria-hidden="true">הבוט כאן</div>
+
+<script>
+(function () {
+  var key = new URLSearchParams(location.search).get("key");
+  document.getElementById("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var k = document.getElementById("key").value.trim();
+    if (k) location.search = "?key=" + encodeURIComponent(k);
+  });
+  if (!key) return;
+  document.getElementById("key").value = key;
+  var info = document.getElementById("info");
+  fetch("/api/v1/widget-config?key=" + encodeURIComponent(key)).then(function (r) {
+    if (!r.ok) throw new Error(r.status === 404 ? "המפתח לא מוכר. בדקו שהאתר עדיין מחובר בממשק הנציגים." : "השרת החזיר שגיאה " + r.status + ".");
+    return r.json();
+  }).then(function (cfg) {
+    document.title = "ניסוי הבוט: " + cfg.site_name;
+    document.getElementById("title").textContent = "ניסוי הבוט של " + cfg.site_name;
+    info.hidden = false; info.className = "box ready";
+    info.innerHTML = "<h2>הבוט מוכן</h2><p>פתחו את הצ'אט בפינה למטה ושאלו שאלה על מה שכתוב באתר. כדאי לנסות:</p>" +
+      '<ul class="ideas"><li>שאלה שהתשובה עליה מופיעה באתר</li><li>שאלה שאין עליה מידע באתר, כדי לראות שהבוט לא ממציא</li><li>"אני רוצה לדבר עם נציג"</li></ul>';
+    var s = document.createElement("script");
+    s.src = "/widget.js"; s.async = true; s.setAttribute("data-site-key", key);
+    document.body.appendChild(s);
+    var p = document.getElementById("pointer"); p.hidden = false;
+    setTimeout(function () { p.hidden = true; }, 6000);
+  }).catch(function (err) {
+    info.hidden = false; info.className = "box bad";
+    info.textContent = "לא ניתן לטעון את הבוט. " + err.message;
+  });
+})();
+</script>
+</body>
+</html>

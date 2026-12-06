@@ -1,0 +1,4 @@
+# Reading pages like a visitor sees them (JavaScript sites, tabs, lazy content).
+# Optional: without these the scan uses plain downloads. Chromium is installed once with:
+#   python -m playwright install chromium
+crawl4ai>=0.9.6

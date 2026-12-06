@@ -1,0 +1,25 @@
+{"question": "כמה שנים לומדים מדעי המחשב?", "expected_url": "/demo/site/programs/computer-science.html", "answerable": true}
+{"question": "מה לומדים בשנה הראשונה במדעי המחשב?", "expected_url": "/demo/site/programs/computer-science.html", "answerable": true}
+{"question": "מי ראש המחלקה למדעי המחשב?", "expected_url": "/demo/site/programs/computer-science.html", "answerable": true}
+{"question": "מה תנאי הקבלה למדעי המחשב?", "expected_url": "/demo/site/programs/computer-science.html", "answerable": true}
+{"question": "מה שעות הפתיחה של הספרייה?", "expected_url": "/demo/site/students/library.html", "answerable": true}
+{"question": "כמה ספרים אפשר להשאיל?", "expected_url": "/demo/site/students/library.html", "answerable": true}
+{"question": "מה דמי הרישום?", "expected_url": "/demo/site/admissions.html", "answerable": true}
+{"question": "מתי נפתחת ההרשמה?", "expected_url": "/demo/site/admissions.html", "answerable": true}
+{"question": "אילו מסמכים צריך להרשמה?", "expected_url": "/demo/site/admissions.html", "answerable": true}
+{"question": "כמה עולה שכר הלימוד?", "expected_url": "/demo/site/students/tuition.html", "answerable": true}
+{"question": "האם אפשר לשלם בתשלומים?", "expected_url": "/demo/site/students/tuition.html", "answerable": true}
+{"question": "יש מלגות?", "expected_url": "/demo/site/students/tuition.html", "answerable": true}
+{"question": "כמה עולה חדר במעונות?", "expected_url": "/demo/site/students/dorms.html", "answerable": true}
+{"question": "עד מתי מגישים בקשה למעונות?", "expected_url": "/demo/site/students/dorms.html", "answerable": true}
+{"question": "מה שעות קבלת הקהל של המזכירות?", "expected_url": "/demo/site/students/student-office.html", "answerable": true}
+{"question": "איך מקבלים אישור לימודים?", "expected_url": "/demo/site/students/student-office.html", "answerable": true}
+{"question": "איך מגישים ערעור על ציון?", "answerable": false}
+{"question": "מה חובת הנוכחות בתרגולים?", "answerable": false}
+{"question": "When is the library open on Friday?", "expected_url": "/demo/site/en/about.html", "answerable": true}
+{"question": "Do international students need to know Hebrew?", "expected_url": "/demo/site/en/about.html", "answerable": true}
+{"question": "יש חניה לסטודנטים?", "expected_url": null, "answerable": false}
+{"question": "מה מזג האוויר מחר בבאר שבע?", "expected_url": null, "answerable": false}
+{"question": "האם המכללה מציעה תואר ברפואה?", "expected_url": null, "answerable": false}
+{"question": "יש בריכה בקמפוס?", "expected_url": null, "answerable": false}
+{"question": "What is the price of parking?", "expected_url": null, "answerable": false}

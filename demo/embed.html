@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="he"><head><meta charset="utf-8"><title>ניסוי הבוט</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;background:transparent;overflow:hidden}</style>
+<script>
+  // Opened by the dashboard in a small frame: the bot of the chosen department, ready to try.
+  var q = new URLSearchParams(location.search);
+  document.documentElement.style.colorScheme = q.get("scheme") === "dark" ? "dark" : "light";
+  var s = document.createElement("script");
+  s.src = "/widget.js"; s.async = true;
+  s.setAttribute("data-site-key", q.get("key") || "");
+  s.setAttribute("data-no-teaser", "1");
+  document.head.appendChild(s);
+</script>
+</head><body></body></html>

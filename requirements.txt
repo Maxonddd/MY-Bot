@@ -1,0 +1,17 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+sqlalchemy>=2.0,<2.1  # 2.1 has no pure-Python fallback; Windows Smart App Control can block its compiled files
+pydantic>=2.5
+pydantic-settings>=2.1
+httpx>=0.26
+trafilatura>=1.8
+beautifulsoup4>=4.12
+lxml>=5.0
+pypdf>=4.0
+numpy>=1.26
+pyyaml>=6.0
+pytest>=8.0
+# Optional (local neural embeddings and re-ranking):
+# sentence-transformers>=2.6
+pyluach>=2.2
+segno>=1.6  # QR codes for two-step sign-in (without it the key is shown as text)

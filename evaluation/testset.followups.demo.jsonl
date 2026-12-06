@@ -1,0 +1,10 @@
+{"history": ["מה שעות הפתיחה של הספרייה?"], "question": "ובשישי?", "expected_url": "/demo/site/students/library.html"}
+{"history": ["מה שעות הפתיחה של הספרייה?"], "question": "וכמה ספרים אפשר להשאיל שם?", "expected_url": "/demo/site/students/library.html"}
+{"history": ["כמה עולה חדר במעונות?"], "question": "ועד מתי מגישים בקשה?", "expected_url": "/demo/site/students/dorms.html"}
+{"history": ["כמה עולה שכר הלימוד?"], "question": "אפשר לשלם את זה בתשלומים?", "expected_url": "/demo/site/students/tuition.html"}
+{"history": ["כמה עולה שכר הלימוד?"], "question": "ויש מלגות?", "expected_url": "/demo/site/students/tuition.html"}
+{"history": ["כמה שנים לומדים מדעי המחשב?"], "question": "ומה לומדים בשנה הראשונה?", "expected_url": "/demo/site/programs/computer-science.html"}
+{"history": ["כמה שנים לומדים מדעי המחשב?"], "question": "ומי ראש המחלקה?", "expected_url": "/demo/site/programs/computer-science.html"}
+{"history": ["מתי נפתחת ההרשמה?"], "question": "ואילו מסמכים צריך להביא?", "expected_url": "/demo/site/admissions.html"}
+{"history": ["מה שעות קבלת הקהל של המזכירות?"], "question": "ואיך מקבלים שם אישור לימודים?", "expected_url": "/demo/site/students/student-office.html"}
+{"history": ["When is the library open on Friday?"], "question": "And do international students need Hebrew?", "expected_url": "/demo/site/en/about.html"}

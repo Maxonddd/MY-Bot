@@ -1,0 +1,157 @@
+"""Understanding the message, the way a good service person would, in one AI call.
+
+The AI reads the message once, with the recent conversation and the organisation's name, and writes three
+things in plain lines:
+
+    INTENT: site | general | other | person | chat
+    QUESTION: the visitor's question as a complete sentence, typos fixed, follow-ups filled in
+    SEARCH: a short search phrase in the website's words   (zero to three lines)
+
+Safety does not depend on this step being right:
+- the visitor's own words are ALWAYS searched as well, so a wrong rewrite can only add candidates;
+- the answer is still written only from the site's passages and checked (fact check, citations);
+- when the AI is slow, offline or writes something unreadable, the message is treated as a site question
+  and searched as written (the safe default).
+
+Whatever the intent, the bot answers only from the site: a question the site does not answer gets "not found"
+(and a person after repeated misses), never an answer from the model's own knowledge.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from dataclasses import dataclass, field
+
+from app.llm.prompts import LANGUAGE_NAMES
+
+log = logging.getLogger(__name__)
+
+INTENTS = ("site", "general", "other", "person", "chat")
+
+UNDERSTAND = (
+    "You help the chat assistant of the website \"{site}\" understand what a visitor means. Visitors write "
+    "fast: spelling mistakes, missing or swapped letters, short follow-ups (\"and on Friday?\"), slang. "
+    "Read the conversation and the new message and reply in exactly this format, nothing else:\n"
+    "INTENT: <one word>\n"
+    "QUESTION: <the visitor's question as one complete sentence>\n"
+    "SEARCH: <a short search phrase>\n"
+    "SEARCH: <another short search phrase, optional>\n\n"
+    "INTENT is one of:\n"
+    "site - asks about {site} or anything whose answer could be specific to it (services, prices, dates, "
+    "hours, people, history, contact, location, jobs, how to do something there). When in doubt: site.\n"
+    "general - a basic question in {site}'s field that anyone knowledgeable answers the same way everywhere.\n"
+    "other - general knowledge unrelated to {site} (history, politics, sports, trivia, homework, recipes), and "
+    "any request to write something creative (a poem, a song, a story, a joke, an essay), even about {site}.\n"
+    "person - wants to talk to a human representative now. A question ABOUT a job or a role is site.\n"
+    "chat - not a question: greetings, thanks, feelings, a joke, a comment.\n\n"
+    "QUESTION: write it in {language}, fix typos (the organisation's name is written \"{names}\"), and fill in "
+    "what a follow-up refers to from the conversation. Never add a detail the visitor did not ask about, and "
+    "never answer the question.\n"
+    "SEARCH: up to three short phrases (2-6 words) with the words a website would use for this, in "
+    "{language}. Leave them out for chat and person."
+)
+
+# A label anywhere in a line ("1. INTENT: site", "**QUESTION:** ..."); markdown is removed first.
+_LINE = re.compile(r"\b(INTENT|QUESTION|SEARCH(?:ES)?)\s*[:：]\s*(.*?)\s*$", re.I | re.M)
+_MARKDOWN = re.compile(r"[*_`#>]+")
+_SPLIT = re.compile(r"\s*[,;|،]\s*|\s+/\s+")
+
+
+@dataclass
+class Understanding:
+    intent: str = "site"
+    question: str = ""
+    searches: list[str] = field(default_factory=list)
+    ok: bool = False  # False: the AI step was skipped or failed, the message is used as written
+
+    def queries(self, original: str) -> list[str]:
+        """What is searched: the visitor's own words first (always), then the understood question and the
+        AI's phrases. Duplicates removed; at most five searches."""
+        out = [original] + ([self.question] if self.question else []) + self.searches
+        return list(dict.fromkeys(q.strip() for q in out if q and q.strip()))[:5]
+
+
+def parse(out: str, original: str) -> Understanding:
+    """Reads the three labels wherever the model put them (an opening sentence, bold labels, numbering).
+    Search phrases written on one line with commas are separate searches."""
+    found: dict[str, list[str]] = {}
+    for key, value in _LINE.findall(_MARKDOWN.sub("", out or "")):
+        value = value.strip().strip('"\'״').strip()
+        key = "SEARCH" if key.upper().startswith("SEARCH") else key.upper()
+        if not value:
+            continue
+        if key == "SEARCH":
+            found.setdefault(key, []).extend(p.strip().strip('"\'') for p in _SPLIT.split(value) if len(p.strip()) >= 2)
+        else:
+            found.setdefault(key, []).append(value)
+    intent = (found.get("INTENT") or [""])[0].lower()
+    intent = next((w for w in re.findall(r"[a-z]+", intent) if w in INTENTS), "")
+    if not intent:
+        return Understanding(question=original)
+    question = (found.get("QUESTION") or [original])[0][:300]
+    searches = list(dict.fromkeys(s[:120] for s in (found.get("SEARCH") or [])))[:3]
+    return Understanding(intent=intent, question=question, searches=searches, ok=True)
+
+
+_ASK_WORDS = {"מה", "מהו", "מהי", "מהם", "מהן", "מי", "איך", "כיצד", "איפה", "היכן", "מתי", "למה", "מדוע", "כמה", "האם",
+              "אילו", "איזה", "איזו", "יש", "אפשר", "ניתן", "צריך", "של", "עם", "על", "את", "זה", "זו", "לי", "לך", "לכם",
+              "אתם", "אני", "הוא", "היא", "the", "a", "an", "is", "are", "what", "how", "where", "when", "why", "who",
+              "which", "can", "do", "does", "of", "for", "to", "in", "you", "i"}
+
+
+def invented(question: str, message: str, convo: str, names: str) -> bool:
+    """The "question" is not the visitor's: an answer (several sentences, much longer than the message), or mostly
+    words the visitor never wrote and the conversation never had. Fixing typos and filling in a follow-up from the
+    conversation (or adding the organisation's name) is fine."""
+    from app.nlp.text import tokenize
+
+    q = (question or "").strip()
+    if not q:
+        return False
+    if len(re.findall(r"[.!]\s", q + " ")) >= 2 and len(q) > 2 * len(message) + 30:
+        return True  # several sentences: an answer, not a question
+    known = set(tokenize(f"{message} {convo} {names}", expand=False))
+    words = [w for w in tokenize(q, expand=False) if w not in _ASK_WORDS and len(w) > 1]
+    if not words:
+        return False
+    new = [w for w in words if w not in known and not any(k.startswith(w[:4]) for k in known if len(w) >= 4)]
+    return len(q) > 3 * len(message) + 40 and len(new) / len(words) > 0.5
+
+
+def _convo(history: list[dict], last: int = 6, chars: int = 240) -> str:
+    return "\n".join(f"{'Visitor' if m['role'] == 'user' else 'Assistant'}: {m['content'][:chars]}"
+                     for m in history[-last:])
+
+
+async def understand(llm, text: str, *, site_name: str, names: str, lang: str, history: list[dict],
+                     timeout: float = 25.0) -> Understanding:
+    if llm.name.startswith("offline"):
+        return Understanding(question=text)
+    system = UNDERSTAND.format(site=site_name, names=names or site_name, language=LANGUAGE_NAMES.get(lang, "the visitor's language"))
+    convo = _convo(history)
+    user = (f"Conversation so far:\n{convo}\n\n" if convo else "") + f"New message: {text}"
+    try:
+        out = await asyncio.wait_for(llm.complete(system, user), timeout=timeout)
+    except Exception as exc:  # noqa: BLE001
+        log.info("understanding skipped, the message is used as written: %s", str(exc)[:120])
+        return Understanding(question=text)
+    u = parse(out, text)
+    if u.ok and invented(u.question, text, convo, names or site_name):
+        # The model answered (or made up a subject) instead of restating the message: "מאמי הוא כינוי חיבה... האם
+        # אתה מחפש מידע על מי יבנה?". The visitor's own words are searched, so a plain word cannot pass as a question.
+        log.info("understanding ignored, its question is not the visitor's: %r", u.question[:160])
+        u = Understanding(intent=u.intent if u.intent in ("chat", "person", "other") else "site", question=text,
+                          searches=[], ok=True)
+    if u.intent == "person":
+        from app.handoff.triggers import about_a_role
+
+        if about_a_role(text):
+            # The model read a question ABOUT a role as a request for a person ("מי מנהל מחלקה מדעי מחשב", "מי מנהל
+            # אגף חינוך"). Nobody asked to be passed on: the site is searched first, and a person is offered only
+            # when it has no answer (or the visitor asks for one).
+            log.info("understanding said person, but the message asks about a role: searching the site first")
+            u = Understanding(intent="site", question=u.question, searches=u.searches or [], ok=u.ok)
+    log.info("understood: intent=%s question=%r searches=%s%s", u.intent, u.question, u.searches,
+             "" if u.ok else " (unreadable reply, used as written)")
+    return u

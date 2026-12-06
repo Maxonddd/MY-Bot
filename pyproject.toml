@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-website-chatbot"
+version = "2026.12.06.10"
+description = "Plug-and-play RAG chatbot that learns any public website and hands over to a human when needed (SCE final project CS-27-109)"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+  { name = "Maxim Rubinov Movshovich" },
+  { name = "Yonatan Peker" },
+]
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "sqlalchemy>=2.0",
+  "pydantic>=2.5",
+  "pydantic-settings>=2.1",
+  "httpx>=0.26",
+  "trafilatura>=1.8",
+  "beautifulsoup4>=4.12",
+  "lxml>=5.0",
+  "pypdf>=4.0",
+  "numpy>=1.26",
+  "pyyaml>=6.0",
+  "segno>=1.6",
+]
+
+[project.optional-dependencies]
+# Local neural embeddings / re-ranking (downloads models, needs PyTorch).
+local-models = ["sentence-transformers>=2.6"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+chatbot = "app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

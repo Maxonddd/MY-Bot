@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><title>עמוד בדיקה: תוכן שנבנה ב-JavaScript</title></head>
+<body>
+<header><nav><a href="#">דף הבית</a> <a href="#">צור קשר</a></nav></header>
+<main id="app"><p>טוען...</p></main>
+<footer>כל הזכויות שמורות</footer>
+<script>
+// The whole content is written by JavaScript, like Wix / React sites: a plain download sees only "טוען...".
+setTimeout(function () {
+  document.getElementById("app").innerHTML =
+    '<h1>מרכז השירות של חברת הבדיקה</h1>' +
+    '<p>מרכז השירות פתוח בימים ראשון עד חמישי בין השעות 08:00 ל-17:00, ובימי שישי בין 08:00 ל-12:00.</p>' +
+    '<p>הטלפון של מוקד השירות הוא 03-5551234, ואפשר גם לכתוב לנו בטופס באתר.</p>' +
+    '<div class="tabs"><button role="tab" aria-selected="true" aria-controls="t1">משלוחים</button>' +
+    '<button role="tab" aria-selected="false" aria-controls="t2" onclick="load2()">החזרות</button></div>' +
+    '<div id="t1"><p>משלוח רגיל מגיע תוך שלושה עד חמישה ימי עסקים ועולה 25 שקלים.</p></div>' +
+    '<div id="t2" hidden></div>' +
+    '<details><summary>שאלות נפוצות</summary><p>אפשר לבטל הזמנה תוך ארבעה עשר יום מיום הקנייה ולקבל החזר מלא.</p></details>';
+}, 400);
+// The returns tab is loaded only when it is opened (like many accordion plugins).
+function load2() {
+  var t = document.getElementById("t2"); t.hidden = false;
+  t.innerHTML = '<p>החזרת מוצר אפשרית עד שלושים יום מהקבלה, באריזה המקורית ועם חשבונית.</p>';
+}
+</script>
+</body></html>
