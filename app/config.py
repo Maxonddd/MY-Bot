@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # embeddings). Empty = same URL/key as the LLM (OPENAI_BASE_URL / OPENAI_API_KEY).
     embedding_base_url: str = ""
     embedding_api_key: str = ""
+    # EMBEDDING_PROVIDER=openai: keep only the first N numbers of each vector (0 = all). For models trained for it
+    # (gemini-embedding-001, OpenAI text-embedding-3): 768 takes a quarter of the memory of 3072, with little loss.
+    embedding_dimensions: int = 0
     st_embedding_model: str = "intfloat/multilingual-e5-small"
     reranker_model: str = ""
 

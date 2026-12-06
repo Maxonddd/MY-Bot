@@ -100,12 +100,16 @@ class OpenAIEmbedder:
     score_floor = 0.15
     score_ceiling = 0.65
 
-    def __init__(self, model: str, api_key: str, base_url: str):
+    def __init__(self, model: str, api_key: str, base_url: str, dimensions: int = 0):
         if not api_key:
             raise RuntimeError("An API key is required for EMBEDDING_PROVIDER=openai (EMBEDDING_API_KEY or OPENAI_API_KEY)")
-        self.name = f"openai:{model}"
+        # dimensions: keep only the first N numbers of each vector (then normalised again). Models trained for it
+        # (gemini-embedding-001: 3072 -> 768, OpenAI text-embedding-3) lose little; the index takes N/full the memory.
+        # Part of the name, so changing it embeds the passages again instead of mixing two kinds of vectors.
+        self.dimensions = max(0, int(dimensions or 0))
+        self.name = f"openai:{model}" + (f"@{self.dimensions}" if self.dimensions else "")
         self.model = model
-        self.dim = 1536
+        self.dim = self.dimensions or 1536
         self._client = httpx.Client(
             base_url=base_url.rstrip("/") + "/", headers={"Authorization": f"Bearer {api_key}"}, timeout=180
         )
@@ -138,6 +142,8 @@ class OpenAIEmbedder:
         for i in range(0, len(missing), self.BATCH):
             batch = missing[i:i + self.BATCH]
             for t, vec in zip(batch, self._post(batch, patient)):
+                if self.dimensions:
+                    vec = vec[:self.dimensions]
                 self._cache[t] = _l2(np.array([vec], dtype=np.float32))[0]
                 if len(self._cache) > self.CACHE_SIZE:
                     self._cache.popitem(last=False)
@@ -180,7 +186,7 @@ def get_embedder() -> Embedder:
     provider = s.embedding_provider.lower()
     if provider == "openai":
         return OpenAIEmbedder(s.openai_embedding_model, s.embedding_api_key or s.openai_api_key,
-                              s.embedding_base_url or s.openai_base_url)
+                              s.embedding_base_url or s.openai_base_url, s.embedding_dimensions)
     if provider in ("sentence-transformers", "st", "local"):
         return SentenceTransformerEmbedder(s.st_embedding_model)
     if provider != "hashing":

@@ -89,3 +89,21 @@ def test_backup_llm_answers_when_main_is_overloaded(monkeypatch):
         return "".join([t async for t in llm.stream(req)])
 
     assert asyncio.run(run()) == "תשובה מהגיבוי [1]"
+
+
+def test_shorter_vectors_take_less_memory_and_change_the_name():
+    """EMBEDDING_DIMENSIONS: only the first numbers are kept, normalised again; a new name embeds passages again."""
+    import json
+
+    import numpy as np
+
+    def handler(request):
+        texts = json.loads(request.content)["input"]
+        return httpx.Response(200, json={"data": [{"embedding": [3.0, 4.0, 100.0, 100.0]} for _ in texts]})
+
+    full, short = _embedder(handler), OpenAIEmbedder("m", "key", "http://fake/v1", dimensions=2)
+    short._client = full._client
+    assert full.name == "openai:m" and short.name == "openai:m@2"
+    v = short.embed_documents(["a", "b"])
+    assert v.shape == (2, 2) and np.allclose(v[0], [0.6, 0.8])
+    assert full.embed_documents(["a"]).shape == (1, 4)
