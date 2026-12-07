@@ -98,6 +98,7 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
                 "correct_source": source_ok,
                 "faithfulness": faith, "answer": (final or {}).get("text", ""),
                 "parts": split, "split_ok": split_ok, "kind": (final or {}).get("kind", "none"),
+                "trace": dict(svc.trace),
             })
             ragas.append({"question": q, "answer": (final or {}).get("text", ""),
                           "contexts": [r.chunk.text for r in retrieved], "ground_truth_url": exp})
@@ -161,6 +162,15 @@ def main() -> None:
         if not r["passed"]:  # what the bot did instead, so a failure can be understood without the server log
             said = " ".join((r["answer"] or "").split())[:140]
             print(f"       -> {r['kind']}: {said or '(no reply)'}")
+            t = r.get("trace") or {}
+            for i, part in enumerate(t.get("parts") or []):  # what each question of the message found
+                phrase = (t.get("phrases") or [""] * 99)[i]
+                ok = "found" if (t.get("found") or [False] * 99)[i] else "NOT FOUND"
+                print(f"          part {i + 1} {ok}: {part}" + (f"   [searched also: {phrase}]" if phrase else ""))
+            notes = [x for x, on in (("the model gave up and was asked again for the found parts", t.get("gave_up")),
+                                     ("the answer was translated", t.get("translated"))) if on]
+            if notes:
+                print("          " + "; ".join(notes))
     if args.out:
         Path(args.out).write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.ragas_out:

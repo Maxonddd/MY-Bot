@@ -169,6 +169,9 @@ class ChatService:
         self.stage = "start"  # the step being done now, for the log when a visitor disconnects (turns.py)
         self.parts: list[str] = []  # the separate questions the last message was split into (evaluation, logs)
         self.language: str | None = None  # the conversation's language, for preferring passages in it
+        # what happened to the last message, for the evaluation report: its parts, their search phrases, which
+        # parts the site answers, whether the model gave up and was asked again, whether the answer was translated
+        self.trace: dict = {}
         self.internal = internal  # a test question of the bot itself (check questions, the end-to-end report)
         self.session = session
         self.site = site
@@ -772,6 +775,7 @@ class ChatService:
                                                      [clean(q) for q in u.searches])
             log.info("several questions: %d, answered on the site: %s", len(parts),
                      [i + 1 for i, ok in enumerate(flags) if ok])
+            self.trace.update(parts=parts, phrases=[s for _, s in pairs], found=flags)
             if any(flags):
                 self.parts = parts
                 async for ev in self._generate(conv, text, results, int((time.perf_counter() - t0) * 1000),
@@ -833,6 +837,51 @@ class ChatService:
         for ev in self._abstain(conv, confidence, results, retrieval_ms=retrieval_ms,
                                 near=gate / 3 if judged else None):
             yield ev
+
+    async def _translated(self, answer: str, language: str) -> str:
+        """The answer in the conversation's language, its facts and citations kept ("" when that fails)."""
+        name = LANGUAGE_NAMES.get(language, language)
+        system = (f"You translate a chatbot's answer into {name}. Keep every citation like [1] exactly where it is, "
+                  "keep **bold**, bullets, numbers, names, phone numbers and links unchanged. Write only the translation.")
+        try:
+            out = (await asyncio.wait_for(self.llm.complete(system, answer), timeout=40)).strip()
+        except Exception as exc:  # noqa: BLE001
+            log.info("translation failed: %s", str(exc)[:120])
+            return ""
+        if not out or NO_ANSWER in out or has_foreign_script(out) or wrong_language(out, language):
+            log.info("translation not used (still not %s)", language)
+            return ""
+        log.info("the answer was translated into %s", language)
+        self.trace["translated"] = True
+        return out
+
+    async def _answer_found_parts(self, text: str, language: str, passages, parts: list[str], unanswered: list[int],
+                                  understood: str) -> str:
+        """A small model sometimes answers "not found" for the whole message because ONE of its questions is not on
+        the site. It is asked again with only the questions that are found; the line for each missing one is
+        written here, so nothing in the request invites it to give up ("" when it gives up again)."""
+        found = [p for i, p in enumerate(parts, 1) if i not in unanswered]
+        missing = [p for i, p in enumerate(parts, 1) if i in unanswered]
+        if not found:
+            return ""
+        self.trace["gave_up"] = True
+        log.warning("several questions: the model answered none; asking again for the %d found on the site", len(found))
+        req = GenerationRequest(question=found[0] if len(found) == 1 else text, language=language,
+                                site_name=self._display_name(language), passages=passages, history=[],
+                                style="multi" if len(found) > 1 else "", parts=found if len(found) > 1 else [],
+                                understood=understood if len(found) > 1 else "")
+        try:
+            again = "".join([d async for d in self.llm.stream(req)]).strip()
+        except Exception as exc:  # noqa: BLE001
+            log.info("asking again failed: %s", str(exc)[:120])
+            return ""
+        if not again or NO_ANSWER in again or has_foreign_script(again):
+            return ""
+        nothing = "לא מצאתי על זה מידע באתר." if language == "he" else "This is not on the website."
+        if len(found) == 1 and not again.lstrip().startswith(("-", "*", "•")):
+            again = f"- **{found[0]}** {again}"
+        lines = [again] + [f"- **{p}** {nothing}" for p in missing]
+        return "\n".join(lines)
 
     PER_PART = 4  # passages for each separate question of a message
     MAX_PASSAGES_MULTI = 10
@@ -1269,7 +1318,13 @@ class ChatService:
             if has_foreign_script(answer):
                 answer = ""  # still broken: treated as "no answer" below
             if other_language and (not answer or wrong_language(answer, conv.language)):
-                answer = first  # the facts in the other language beat no answer at all
+                # Still the other language: a small model translates far better than it answers in another
+                # language than its passages. The facts and the [n] citations stay; if this fails too, the facts
+                # in the other language beat no answer at all.
+                answer = await self._translated(first, conv.language) or first
+        if parts and (NO_ANSWER in answer or not answer.strip()):
+            answer = await self._answer_found_parts(text, conv.language, passages, parts, unanswered or [],
+                                                    understood) or answer
         generation_ms = int((time.perf_counter() - t0) * 1000)
         answer = remove_invalid_citations(answer.strip(), len(passages))
         context = "\n".join(p.text for p in passages)
