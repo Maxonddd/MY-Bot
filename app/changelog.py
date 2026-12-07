@@ -33,20 +33,29 @@ def version_key(version: str | None) -> tuple[int, ...]:
         return ()
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=8)
+def _load(path: str, stamp: int) -> list[dict]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _read(path: Path) -> list[dict]:
+    """The file's entries, read again whenever the file changes (a "git pull" shows at once, no restart)."""
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return []
+    return _load(str(path), stamp)
+
+
 def core_entries() -> list[dict]:
-    return json.loads(PATH.read_text(encoding="utf-8"))
+    return _read(PATH)
 
 
-@lru_cache(maxsize=1)
 def edition_entries() -> list[dict]:
     """The edition's own entries ([] when there is no such file)."""
-    if not EDITION_PATH.exists():
-        return []
-    return json.loads(EDITION_PATH.read_text(encoding="utf-8"))
+    return _read(EDITION_PATH)
 
 
-@lru_cache(maxsize=1)
 def entries() -> list[dict]:
     """Both files together, newest first."""
     return sorted(core_entries() + edition_entries(), key=lambda e: version_key(e.get("version")), reverse=True)
