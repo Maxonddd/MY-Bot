@@ -115,6 +115,9 @@
     // are listed under the answer instead.
     // [1], [1][2] and combined forms such as [1,2] or [1, 3-4]
     html = html.replace(/\s*(\[\s*\d+(?:\s*[,\u060C;\-\u2013]\s*\d+)*\s*\])+/g, "").replace(/\s+([.,:;!?])/g, "$1");
+    // what is left of the model's own label around them: "(מקור:)", "(מקורות: ,)", "(Source:)"
+    html = html.replace(/\s*[(\uFF08]\s*(?:\u05D4?\u05DE\u05E7\u05D5\u05E8(?:\u05D5\u05EA)?|sources?|references?)\s*[:\uFF1A]?[\s,\u060C;]*[)\uFF09]/gi, "")
+               .replace(/\s+([.,:;!?])/g, "$1");
     return ltrRuns(html);
   }
   // Phone numbers, hour ranges and e-mail addresses inside Hebrew text: the browser's bidi rules move

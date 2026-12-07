@@ -81,9 +81,31 @@ def wrong_language(answer: str, language: str) -> bool:
     return detect_language(text, language) != language
 
 
+# The model sometimes wraps its citations in its own label: "(מקור: [1])", "(מקורות: [1], [2])", "(Source: [1])",
+# or "... 1995 מקור: [1]". The widget hides the numbers and lists the sources under the answer, so the label
+# would stay behind as an empty "(מקור:)". Only the bare numbers are kept. A label with real words inside
+# ("(מקור: אתר המשרד)") is not touched.
+_LABEL_WORDS = r"(?:מקור(?:ות)?|ה?מקור(?:ות)?|sources?|references?|ref\.?)"
+_CITES = r"(?:\[\s*\d+(?:\s*[,،;\-–]\s*\d+)*\s*\]\s*(?:[,،;]|ו-?|and)?\s*)*"
+_SOURCE_LABEL_PAREN = re.compile(r"[ \t]*[(（]\s*" + _LABEL_WORDS + r"\s*[:：]?\s*(" + _CITES + r")[)）]", re.I)
+_SOURCE_LABEL_INLINE = re.compile(r"(?<=\S)[ \t]+[-–,]?[ \t]*" + _LABEL_WORDS + r"[ \t]*[:：][ \t]*(?=\[\s*\d)", re.I)
+
+
+def drop_source_labels(text: str) -> str:
+    """"1995 (מקור: [1])." -> "1995 [1]." and an empty "(מקור:)" goes."""
+    def keep_numbers(m: re.Match) -> str:
+        nums = "".join(ANY_CITE_RE.findall(m.group(1)) and
+                       [f"[{n}]" for inner in ANY_CITE_RE.findall(m.group(1)) for n in _cite_numbers(inner)])
+        return " " + nums if nums else ""
+    text = _SOURCE_LABEL_PAREN.sub(keep_numbers, text or "")
+    text = _SOURCE_LABEL_INLINE.sub(" ", text)
+    return re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
+
+
 def remove_invalid_citations(answer: str, max_n: int) -> str:
-    """Combined citations are split ([1,2] -> [1][2]) and numbers with no passage are dropped."""
-    answer = normalize_citations(answer)
+    """Combined citations are split ([1,2] -> [1][2]) and numbers with no passage are dropped. A label the
+    model put around them ("(מקור: [1])") is removed, the numbers stay."""
+    answer = normalize_citations(drop_source_labels(answer))
     return CITE_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= max_n else "", answer)
 
 

@@ -1038,7 +1038,11 @@
 
   // ---------- helpers ----------
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function noCites(t) { return String(t || "").replace(/\s*(\[\d+\])+/g, "").replace(/\s+([.,:;!?])/g, "$1"); }
+  function noCites(t) {
+    return String(t || "").replace(/\s*(\[\d+\])+/g, "")
+      .replace(/\s*[(\uFF08]\s*(?:\u05D4?\u05DE\u05E7\u05D5\u05E8(?:\u05D5\u05EA)?|sources?|references?)\s*[:\uFF1A]?[\s,\u060C;]*[)\uFF09]/gi, "")
+      .replace(/\s+([.,:;!?])/g, "$1");
+  }
   function n(x) { return Number(x || 0).toLocaleString("he-IL"); }
   function when(d) { return d ? new Date(d).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : "-"; }
   function ago(d) {
