@@ -69,6 +69,18 @@ def has_foreign_script(text: str) -> bool:
     return bool(FOREIGN_SCRIPT.search(text))
 
 
+def wrong_language(answer: str, language: str) -> bool:
+    """The answer is written in the other language than the conversation's (Hebrew passages pulled a small model
+    into Hebrew under an English question, or the other way round). Names and terms in the other script inside a
+    sentence do not count: the majority of the letters decides."""
+    from app.nlp.text import detect_language
+
+    if language not in ("he", "en") or not answer or "[[NO_ANSWER]]" in answer:
+        return False
+    text = re.sub(r"\[\d+\]|\*\*|https?://\S+", " ", answer)
+    return detect_language(text, language) != language
+
+
 def remove_invalid_citations(answer: str, max_n: int) -> str:
     """Combined citations are split ([1,2] -> [1][2]) and numbers with no passage are dropped."""
     answer = normalize_citations(answer)

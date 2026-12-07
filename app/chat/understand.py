@@ -10,8 +10,9 @@ things in plain lines:
 
 A message with several separate questions ("when was X founded, by whom, and what do you study in Y?") is split
 into PART lines in the same AI call, so a plain question costs nothing more. A split is used only when the
-message itself looks like several questions (`separate_questions`): "when and where do I register" asks two
-details of one thing, and stays one question even if the model splits it.
+message itself looks like several questions (`split_questions`, no AI): "when and where do I register" asks two
+details of one thing, and stays one question even if the model splits it. When the model finds fewer questions
+than the message shows (2 of 3, or none), the message's own pieces are used, so none is swallowed.
 
 Safety does not depend on this step being right:
 - the visitor's own words are ALWAYS searched as well, so a wrong rewrite can only add candidates;
@@ -104,50 +105,116 @@ def parse(out: str, original: str) -> Understanding:
     intent = (found.get("INTENT") or [""])[0].lower()
     intent = next((w for w in re.findall(r"[a-z]+", intent) if w in INTENTS), "")
     if not intent:
-        return Understanding(question=original)
+        return Understanding(question=original, parts=choose_parts([], original))
     question = (found.get("QUESTION") or [original])[0][:300]
     searches = list(dict.fromkeys(s[:120] for s in (found.get("SEARCH") or [])))[:3]
     parts = list(dict.fromkeys(p[:300] for p in (found.get("PART") or []) if len(p) >= 4))[:MAX_PARTS]
-    if len(parts) < 2 or separate_questions(original) < 2:
-        parts = []  # one question (or the message does not look like several): answered as one
-    return Understanding(intent=intent, question=question, searches=searches, ok=True, parts=parts)
+    return Understanding(intent=intent, question=question, searches=searches, ok=True,
+                         parts=choose_parts(parts if len(parts) >= 2 else [], original))
 
 
-# Words that open a question (also with the Hebrew "and" in front: "ומה", "ומתי"). The weak ones ("is", "can",
-# "האם") open a question only right after a comma, a question mark or "and"; inside a sentence they are just words.
+# Words that open a question. The weak ones ("is", "can", "האם", "אפשר") open one only right after a question mark, a
+# comma or "and"; inside a sentence they are just words.
 _QUESTION_OPENERS = {"מה", "מהו", "מהי", "מהם", "מהן", "מי", "איך", "כיצד", "איפה", "היכן", "מתי", "למה", "מדוע", "כמה",
                      "אילו", "איזה", "איזו", "מאיפה", "לאן", "what", "how", "where", "when", "why", "who", "which",
                      "whom", "whose"}
-_WEAK_OPENERS = {"האם", "is", "are", "can", "do", "does", "will", "should"}
+_WEAK_OPENERS = {"האם", "אפשר", "ניתן", "is", "are", "can", "do", "does", "will", "should"}
+# Small words that belong to the question word after them ("עד מתי", "על ידי מי", "by whom").
+_LEADING = {"עד", "על", "ידי", "של", "עם", "אל", "בין", "by", "until", "from", "to", "for", "of", "with", "at", "in", "on"}
 _FILLER = {"ו", "and", "also", "גם", "או", "or", "the", "a", "an", "לדעתך", "בעצם", "please", "בבקשה", "שלום", "היי",
            "הי", "hi", "hello", "hey", "תודה", "thanks"}
+_TOKEN = re.compile(r"[\w\u0590-\u05ff'\"״-]+|[?;؟\n]")
+
+
+def _opener(token: str, after_break: bool) -> tuple[bool, bool]:
+    """(opens a question, came with "and" in front). "ומה", "ובאיזה" open one; "ולכמה" does not (a detail)."""
+    for prefix in ("", "ו", "וב", "ב"):
+        if prefix and not token.startswith(prefix):
+            continue
+        word = token[len(prefix):]
+        if prefix in ("וב", "ב") and word not in ("איזה", "איזו", "אילו"):
+            continue
+        joined = prefix.startswith("ו")
+        if word in _QUESTION_OPENERS or (word in _WEAK_OPENERS and (after_break or joined)):
+            return True, joined
+    return False, False
+
+
+def _content(token: str) -> bool:
+    word = token[1:] if token.startswith("ו") and len(token) > 2 else token
+    return not (token in _FILLER or word in _FILLER or token in _LEADING or len(token) <= 1
+                or token in _QUESTION_OPENERS or token in _WEAK_OPENERS)
+
+
+def split_questions(text: str) -> list[str]:
+    """The message cut into its separate questions, without AI. A question word starts a new one (with the small
+    words just before it: "עד מתי", "על ידי מי"), and so does a question mark; a piece that asks about nothing
+    by itself joins the question before it ("מתי נוסד X, על ידי מי") or, at the start, the one after it ("מתי
+    ואיפה נרשמים" is one question). Commas alone never cut: "the hours, the address and the phone" is one."""
+    text = text or ""
+    tokens = [(m.group(0), m.start(), m.end()) for m in _TOKEN.finditer(text)]
+    cuts, after_break = [0], True
+    for i, (tok, start, end) in enumerate(tokens):
+        low = tok.lower()
+        if low in "?;؟\n":
+            cuts.append(end)
+            after_break = True
+            continue
+        opens, _ = _opener(low, after_break)
+        if opens:
+            j = i
+            while j > 0 and tokens[j - 1][0].lower() in _LEADING:
+                j -= 1
+            cuts.append(tokens[j][1])
+        after_break = low in ("ו", "and") or bool(re.search(r",\s*$", text[:start]))
+    cuts = sorted(set(c for c in cuts if 0 <= c <= len(text))) + [len(text)]
+    pieces = [text[a:b] for a, b in zip(cuts, cuts[1:])]
+    merged: list[str] = []
+    carry = ""
+    for piece in pieces:
+        if not piece.strip(" ,;?؟\n"):
+            if merged:
+                merged[-1] += piece
+            continue
+        has = any(_content(t.lower()) for t in _TOKEN.findall(piece) if t not in "?;؟\n")
+        if not has:
+            if merged:
+                merged[-1] += piece
+            else:
+                carry += piece
+            continue
+        merged.append(carry + piece)
+        carry = ""
+    if carry and merged:
+        merged[-1] += carry
+
+    def tidy(q: str) -> str:
+        q = re.sub(r"(?:[\s,]+(?:and|ו))+\s*$", "", q.strip(" ,;\n"), flags=re.I).strip(" ,;\n")
+        first = q.split(maxsplit=1)[0] if q.split() else ""
+        if first.startswith("ו") and _opener(first.lower(), True)[0]:
+            q = q[1:]  # "ומה מחיר החדר" -> "מה מחיר החדר"
+        elif first.lower() == "and":
+            q = q[3:].lstrip()
+        return q.strip()
+
+    return [tidy(q) for q in merged if tidy(q)]
 
 
 def separate_questions(text: str) -> int:
-    """How many separate questions the message itself looks like (no AI): a question word starts a new question
-    only after the previous one already asked about something. "מתי ואיפה נרשמים" -> 1 (two details of one
-    thing); "מה שעות הפתיחה ומה הטלפון" -> 2; "מתי נוסד X, על ידי מי, מה לומדים ב-Y" -> 3 or more. A question
-    mark or a comma after a question with content also ends it."""
-    count, content, after_break = 0, False, True
-    for token in re.findall(r"[\w\u0590-\u05ff'\"״-]+|[?,;؟\n]", (text or "").lower()):
-        if token in "?,;؟\n":
-            if content:
-                count, content = count + 1, False
-            after_break = True
-            continue
-        joined = token.startswith("ו") and (token[1:] in _QUESTION_OPENERS or token[1:] in _WEAK_OPENERS)
-        word = token[1:] if joined else token
-        if word in _QUESTION_OPENERS or (word in _WEAK_OPENERS and (after_break or joined)):
-            if content:
-                count, content = count + 1, False
-            after_break = False
-            continue
-        if word in ("ו", "and"):
-            after_break = True
-            continue
-        if word not in _FILLER and len(word) > 1:
-            content, after_break = True, False
-    return count + (1 if content else 0)
+    """How many separate questions the message itself looks like (no AI); see split_questions."""
+    return len(split_questions(text))
+
+
+def choose_parts(model_parts: list[str], original: str) -> list[str]:
+    """The separate questions to answer. The model's (better worded, subject filled in) when it found at least as
+    many as the message shows; when it found fewer (a small model gave 2 of 3, or none), the message's own pieces,
+    so no question is swallowed. One question: none."""
+    own = split_questions(original)
+    if len(own) < 2:
+        return []
+    if len(model_parts) >= len(own):
+        return model_parts[:MAX_PARTS]
+    return own[:MAX_PARTS]
 
 
 _ASK_WORDS = {"מה", "מהו", "מהי", "מהם", "מהן", "מי", "איך", "כיצד", "איפה", "היכן", "מתי", "למה", "מדוע", "כמה", "האם",
@@ -183,7 +250,7 @@ def _convo(history: list[dict], last: int = 6, chars: int = 240) -> str:
 async def understand(llm, text: str, *, site_name: str, names: str, lang: str, history: list[dict],
                      timeout: float = 25.0) -> Understanding:
     if llm.name.startswith("offline"):
-        return Understanding(question=text)
+        return Understanding(question=text, parts=choose_parts([], text))
     system = UNDERSTAND.format(site=site_name, names=names or site_name, language=LANGUAGE_NAMES.get(lang, "the visitor's language"))
     convo = _convo(history)
     user = (f"Conversation so far:\n{convo}\n\n" if convo else "") + f"New message: {text}"
@@ -191,14 +258,14 @@ async def understand(llm, text: str, *, site_name: str, names: str, lang: str, h
         out = await asyncio.wait_for(llm.complete(system, user), timeout=timeout)
     except Exception as exc:  # noqa: BLE001
         log.info("understanding skipped, the message is used as written: %s", str(exc)[:120])
-        return Understanding(question=text)
+        return Understanding(question=text, parts=choose_parts([], text))
     u = parse(out, text)
     if u.ok and invented(u.question, text, convo, names or site_name):
         # The model answered (or made up a subject) instead of restating the message: "מאמי הוא כינוי חיבה... האם
         # אתה מחפש מידע על מי יבנה?". The visitor's own words are searched, so a plain word cannot pass as a question.
         log.info("understanding ignored, its question is not the visitor's: %r", u.question[:160])
         u = Understanding(intent=u.intent if u.intent in ("chat", "person", "other") else "site", question=text,
-                          searches=[], ok=True)
+                          searches=[], ok=True, parts=u.parts)
     if u.intent == "person":
         from app.handoff.triggers import about_a_role
 

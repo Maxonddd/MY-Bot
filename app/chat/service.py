@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.chat import live
 from app.chat.guardrails import (drop_unsupported_fact_lines, unsupported_facts, visible_answer, cited_numbers, faithfulness, has_foreign_script, remove_invalid_citations,
-                                 strip_citations)
+                                 strip_citations, wrong_language)
 from app.config import get_settings
 from app.db.models import Chunk, Conversation, Message, Page
 from app.handoff.router import route
@@ -1229,11 +1229,19 @@ class ChatService:
             else:
                 yield {"type": "token", "text": delta}
 
-        if has_foreign_script(answer):
-            log.warning("the model mixed in another language; asking again")
+        broken = has_foreign_script(answer)
+        # A question in English answered in Hebrew (Hebrew passages pull a small model along), or the other way
+        # round: asked again once. The offline answerer only quotes the passages, so it is not asked again.
+        other_language = (not broken and not self.llm.name.startswith("offline")
+                          and wrong_language(answer, conv.language))
+        if broken or other_language:
+            log.warning("the answer is %s; asking again", "in another script" if broken else
+                        f"not in the conversation's language ({conv.language})")
+            first = answer
             retry = GenerationRequest(
                 question=f"{text}\n(Answer only in {LANGUAGE_NAMES.get(conv.language, 'Hebrew')}, using only the passages.)",
-                language=conv.language, site_name=self._display_name(conv.language), passages=passages, history=[])
+                language=conv.language, site_name=self._display_name(conv.language), passages=passages, history=[],
+                style=style, parts=list(parts or []), unanswered=list(unanswered or []))
             try:
                 answer = "".join([d async for d in self.llm.stream(retry)])
             except Exception as exc:  # noqa: BLE001
@@ -1241,6 +1249,8 @@ class ChatService:
                 answer = ""
             if has_foreign_script(answer):
                 answer = ""  # still broken: treated as "no answer" below
+            if other_language and (not answer or wrong_language(answer, conv.language)):
+                answer = first  # the facts in the other language beat no answer at all
         generation_ms = int((time.perf_counter() - t0) * 1000)
         answer = remove_invalid_citations(answer.strip(), len(passages))
         context = "\n".join(p.text for p in passages)

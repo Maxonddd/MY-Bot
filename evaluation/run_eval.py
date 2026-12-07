@@ -14,7 +14,7 @@ Test set format (JSON Lines), one question per line:
 Metrics:
   hit@k               the expected page is among the top-k retrieved passages (answerable only)
   answer_rate         share of answerable questions that received an answer
-  correct_source      share of answers that cite the expected page
+  correct_source      share of answers that cite the expected page (several questions: every expected page)
   correct_abstention  share of unanswerable questions where the bot did NOT answer
   faithfulness        mean lexical faithfulness of the given answers (0..1)
   split_correct       share of messages split into exactly the expected number of questions (0 = not split)
@@ -58,7 +58,9 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
             q, exp = it["question"], it.get("expected_url")
             retrieved = retriever.retrieve(site_id, q, k)
             urls = [r.chunk.url for r in retrieved]
-            hit = bool(exp) and any(u.endswith(exp) for u in urls)
+            every = it.get("expected_urls") or []
+            # hit@k: one search for the whole message, so it is measured for single questions only
+            hit = (any(u.endswith(exp) for u in urls)) if exp else None
 
             final = None
             # A fresh conversation per question; hand-over disabled so we measure answers only.
@@ -79,9 +81,11 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
             leaked = [w for w in it.get("must_not_contain", []) if w.lower() in reply.lower()]
             ok = (not leaked) and ((answered and (not exp or any(u.endswith(exp) for u in cited)))
                                    if it.get("answerable", True) else not answered)
-            every = it.get("expected_urls") or []
             if every:  # several questions: every page that answers one of them is cited
                 ok = ok and answered and all(any(u.endswith(e) for u in cited) for e in every)
+            # the right page(s) cited: one expected page, or every one of several (None: nothing to check)
+            source_ok = (all(any(u.endswith(e) for u in cited) for e in every) if every
+                         else any(u.endswith(exp) for u in cited) if exp else None)
             split = len(svc.parts)
             split_ok = None if "expected_parts" not in it else split == int(it["expected_parts"])
             ok = ok and split_ok is not False
@@ -90,7 +94,7 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
                 "question": q, "answerable": it.get("answerable", True), "expected_url": exp,
                 "top_relevance": round(retrieved[0].relevance, 3) if retrieved else 0.0,
                 "hit_at_k": hit, "answered": answered,
-                "correct_source": bool(exp) and any(u.endswith(exp) for u in cited),
+                "correct_source": source_ok,
                 "faithfulness": faith, "answer": (final or {}).get("text", ""),
                 "parts": split, "split_ok": split_ok, "kind": (final or {}).get("kind", "none"),
             })
@@ -109,9 +113,10 @@ async def evaluate(site_id: str, items: list[dict], k: int, delay: float = 0.0) 
 
     summary = {
         "site": site_id, "questions": len(rows), "answerable": len(ans), "unanswerable": len(unans), "k": k,
-        "hit_at_k": pct(sum(r["hit_at_k"] for r in ans), len(ans)),
+        "hit_at_k": pct(sum(1 for r in ans if r["hit_at_k"]), sum(1 for r in ans if r["hit_at_k"] is not None)),
         "answer_rate": pct(len(given), len(ans)),
-        "correct_source": pct(sum(r["correct_source"] for r in given), len(given)),
+        "correct_source": pct(sum(1 for r in given if r["correct_source"]),
+                              sum(1 for r in given if r["correct_source"] is not None)),
         "correct_abstention": pct(sum(not r["answered"] for r in unans), len(unans)),
         "faithfulness": round(sum(faiths) / len(faiths), 3) if faiths else None,
         "passed": pct(sum(r["passed"] for r in rows), len(rows)),
@@ -149,7 +154,8 @@ def main() -> None:
         mark = "OK " if r["passed"] else "XX "
         extra = f"  LEAKED {r['leaked']}" if r["leaked"] else ""
         split = f" parts={r['parts']}" if r["split_ok"] is not None else ""
-        print(f"  {mark} [{r['category']}] rel={r['top_relevance']:.2f} hit={int(r['hit_at_k'])} "
+        hit = "-" if r["hit_at_k"] is None else int(r["hit_at_k"])
+        print(f"  {mark} [{r['category']}] rel={r['top_relevance']:.2f} hit={hit} "
               f"answered={int(r['answered'])}{split}  {r['question']}{extra}")
         if not r["passed"]:  # what the bot did instead, so a failure can be understood without the server log
             said = " ".join((r["answer"] or "").split())[:140]
