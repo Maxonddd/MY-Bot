@@ -93,8 +93,9 @@ def test_part_lines_become_parts():
 def test_a_single_question_is_never_split_even_if_the_model_splits_it():
     out = "INTENT: site\nQUESTION: מתי ואיפה נרשמים?\nPART: מתי נרשמים?\nPART: איפה נרשמים?"
     assert understand.parse(out, "מתי ואיפה נרשמים?").parts == []
-    # one PART line is one question
-    assert understand.parse("INTENT: site\nQUESTION: x\nPART: מה שעות הפתיחה?", "מה שעות הפתיחה ומה הטלפון").parts == []
+    # the model wrote one PART for a message with two questions: the message's own pieces are used
+    assert understand.parse("INTENT: site\nQUESTION: x\nPART: מה שעות הפתיחה?",
+                            "מה שעות הפתיחה ומה הטלפון").parts == ["מה שעות הפתיחה", "מה הטלפון"]
 
 
 def test_at_most_four_parts():
@@ -151,3 +152,46 @@ def test_the_prompt_lists_the_questions_and_the_rules():
     assert "This message asks 2 separate questions:\n1. מה א?\n2. מה לדעתך הכי טוב? - no passage" in text
     assert "your opinion" in text and f"Do not reply with {NO_ANSWER}" in text
     assert "one \"- \" bullet per question" in system
+
+
+
+# ---------- when the model finds fewer questions than the message has ----------
+
+@pytest.mark.parametrize("text, pieces", [
+    ("מה שעות הפתיחה של הספרייה, כמה עולה שכר הלימוד, ומה מחיר החדר במעונות?",
+     ["מה שעות הפתיחה של הספרייה", "כמה עולה שכר הלימוד", "מה מחיר החדר במעונות?"]),
+    ("מה דמי הרישום, באיזה בניין נמצאת הספרייה, ואפשר לשלם את שכר הלימוד בתשלומים?",
+     ["מה דמי הרישום", "באיזה בניין נמצאת הספרייה", "אפשר לשלם את שכר הלימוד בתשלומים?"]),
+    ("כמה זמן נמשך התואר במדעי המחשב? עד מתי מגישים בקשה למעונות?",
+     ["כמה זמן נמשך התואר במדעי המחשב?", "עד מתי מגישים בקשה למעונות?"]),
+    ("מתי נוסד SCE, על ידי מי, מה לדעתך המחלקה המפורסמת ביותר, מה לומדים במדעי המחשב",
+     ["מתי נוסד SCE, על ידי מי", "מה לדעתך המחלקה המפורסמת ביותר", "מה לומדים במדעי המחשב"]),
+    ("What are the library opening hours, and how much is the registration fee?",
+     ["What are the library opening hours", "how much is the registration fee?"]),
+    # one question stays whole
+    ("מתי ואיפה נרשמים?", ["מתי ואיפה נרשמים?"]),
+    ("כמה ספרים אפשר להשאיל ולכמה זמן?", ["כמה ספרים אפשר להשאיל ולכמה זמן?"]),
+    ("מה שעות הפתיחה, הכתובת והטלפון של הספרייה", ["מה שעות הפתיחה, הכתובת והטלפון של הספרייה"]),
+])
+def test_the_message_is_cut_into_its_own_questions(text, pieces):
+    assert understand.split_questions(text) == pieces
+
+
+def test_fewer_parts_from_the_model_fall_back_to_the_message_pieces():
+    text = "מה שעות הפתיחה של הספרייה, כמה עולה שכר הלימוד, ומה מחיר החדר במעונות?"
+    two = "INTENT: site\nQUESTION: x\nPART: מה שעות הפתיחה של הספרייה?\nPART: כמה עולה שכר הלימוד?"
+    assert len(understand.parse(two, text).parts) == 3  # the third is not swallowed
+    none = "INTENT: site\nQUESTION: x"
+    assert len(understand.parse(none, text).parts) == 3
+    three = two + "\nPART: מה מחיר החדר במעונות של המכללה?"
+    assert understand.parse(three, text).parts[-1] == "מה מחיר החדר במעונות של המכללה?"  # the model's wording kept
+
+
+def test_without_the_ai_several_questions_are_still_answered_one_by_one(site, ingested):
+    """The understanding step failed or is off: the message's own pieces are searched one by one."""
+    from app.llm.providers import get_llm
+
+    llm = get_llm()
+    assert llm.name.startswith("offline")
+    events, parts = _ask(site, llm, "מה שעות הפתיחה של הספרייה, כמה עולה שכר הלימוד, ומה מחיר החדר במעונות?")
+    assert len(parts) == 3 and _final(events)["kind"] == "answer"

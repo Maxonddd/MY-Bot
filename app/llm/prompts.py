@@ -122,6 +122,9 @@ def build_messages(req: GenerationRequest, length: str = "short") -> tuple[str, 
                      "give what the site does say about it, if anything. Do not reply with " + NO_ANSWER + ".)")
     elif req.understood and req.understood.strip() != req.question.strip():
         question += f"\n(Understood as: {req.understood})"
+    if req.language != "he":
+        # Small models follow the language of the passages (Hebrew) unless told right next to the question
+        question += f"\n(Answer in {LANGUAGE_NAMES.get(req.language, 'the language of this message')}, even when the passages are in Hebrew.)"
     only_last = ("(Answer ONLY this last message. The earlier messages were already answered: use them only to "
                  "understand what this one refers to, and never answer them again or sum them up.)") if msgs else ""
     msgs.append({"role": "user", "content": f"{question}\n\n{REMINDER[length]}\n{only_last}".strip()})

@@ -281,10 +281,11 @@ class OfflineProvider:
     name = "offline-extractive"
     MIN_OVERLAP = 0.6  # share of the question's content words that must appear in the sentence
 
-    async def stream(self, req: GenerationRequest) -> AsyncIterator[str]:
-        words = [set(tokenize(w)) for w in tokenize(req.question, expand=False)]
+    def _best(self, question: str, passages) -> list[tuple[str, int]]:
+        """The one or two sentences that answer the question best, with their passage numbers ([] = none)."""
+        words = [set(tokenize(w)) for w in tokenize(question, expand=False)]
         scored = []
-        for p in req.passages:
+        for p in passages:
             title_tokens = set(tokenize(p.title))
             for i, sent in enumerate(short_units(p.text)):
                 if len(sent) < 15 or garble_score(sent) > 0.12:
@@ -297,11 +298,28 @@ class OfflineProvider:
                 scored.append((overlap, in_sentence, -p.n, -i, sent, p.n))
         scored.sort(reverse=True)
         if not scored or scored[0][0] < self.MIN_OVERLAP:
+            return []
+        best = scored[0][0]
+        return [(s[4], s[5]) for s in scored if s[0] >= max(self.MIN_OVERLAP, best * 0.8)][:2]
+
+    async def stream(self, req: GenerationRequest) -> AsyncIterator[str]:
+        if req.parts:  # several questions: a bullet for each, and a plain "not on the site" for one without an answer
+            lines, found = [], False
+            for part in req.parts:
+                picked = self._best(part, req.passages)[:1]
+                found = found or bool(picked)
+                if picked:
+                    lines.append(f"- {picked[0][0]} [{picked[0][1]}]")
+                else:
+                    lines.append(f"- {part}: " + ("לא מצאתי על זה מידע באתר." if req.language == "he"
+                                                  else "this is not on the website."))
+            yield "\n".join(lines) if found else NO_ANSWER
+            return
+        picked = self._best(req.question, req.passages)
+        if not picked:
             yield NO_ANSWER
             return
-        best = scored[0][0]
-        picked = [s for s in scored if s[0] >= max(self.MIN_OVERLAP, best * 0.8)][:2]
-        for k, (_, _, _, _, sent, n) in enumerate(picked):
+        for k, (sent, n) in enumerate(picked):
             yield ("" if k == 0 else " ") + f"{sent} [{n}]"
 
     async def complete(self, system: str, user: str) -> str:
