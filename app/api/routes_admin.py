@@ -575,7 +575,11 @@ def enrich_status(site_id: str):
     with get_session() as s:  # pages learned, but with nothing to ask (galleries, lists, widget text only)
         empty = s.scalar(select(func.count(Page.id)).where(Page.site_id == site_id, Page.ai_skipped_hash.is_not(None),
                                                          Page.ai_skipped_hash == Page.content_hash)) or 0
-    return {**enrich.status(site_id), "left": left, "nothing_to_learn": empty}
+    with get_session() as s:  # pages under the "do not learn" paths, and areas that look like archives
+        excluded = enrich.excluded_count(s, site_id)
+        suggest = enrich.suggested_excludes(s, site_id)
+    return {**enrich.status(site_id), "left": left, "nothing_to_learn": empty, "excluded": excluded,
+            "suggest": suggest, "workers": enrich.status(site_id).get("workers") or enrich.concurrency()}
 
 
 @router.post("/sites/{site_id}/enrich")

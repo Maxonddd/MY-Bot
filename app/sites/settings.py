@@ -90,6 +90,16 @@ class BotSettings(BaseModel):
     # who may talk to the bot (app/access.py): anyone / an ID number first / only IDs on the uploaded list
     access: Literal["open", "identify", "employees"] = "open"
     ai_enrich: bool = True  # after each scan, the AI learns the site: knowledge card, page questions, report
+    # Paths the learning skips (archives, council protocols...): those pages stay searchable, they only get no AI
+    # questions and no context sentences. Chosen in the dashboard, often from the suggested areas.
+    learn_exclude: list[str] = Field(default_factory=list, max_length=30)
+
+    @field_validator("learn_exclude")
+    @classmethod
+    def _learn_exclude(cls, v: list[str]) -> list[str]:
+        from app.ingestion.crawler import clean_exclude
+
+        return clean_exclude(v)  # "/" alone (the whole site) is refused
     # Pages read in one scan (0 = the server's default, CRAWLER_MAX_PAGES). When it is reached the scan ends, the pages
     # read are kept, and nothing the bot knew is removed.
     max_pages: int = Field(default=0, ge=0, le=50000)

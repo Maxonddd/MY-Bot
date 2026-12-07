@@ -21,7 +21,7 @@ import time
 from datetime import datetime, timezone
 
 import numpy as np
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 
 from app.db.models import Chunk, Page
 from app.db.session import get_session
@@ -168,15 +168,112 @@ def page_covers(question: str, page_text: str, need: float = 0.6) -> bool:
     return hit / len(words) >= need
 
 
-def pages_to_do(session, site_id: str) -> list[str]:
-    """Pages without AI questions yet (and not already tried in this version), or with passages that have no
-    context sentence yet."""
+CTX_MAX_PER_PAGE = 24  # passages of one page that get a context sentence (two calls); the rest stay plain
+LONG_PAGE = CTX_MAX_PER_PAGE  # passages: a page longer than this is learned after the shorter ones
+# Address parts of archives: council protocols, minutes, old news. Learned last, and offered for skipping.
+ARCHIVE_HINT = re.compile(r"prot|archiv|minutes|protocol|ארכיון|פרוטוקול|פרוטוקולים|ישיבות|old[-_]?news", re.I)
+
+
+def _excluded(url: str, exclude: list[str]) -> bool:
+    from urllib.parse import urlparse
+
+    from app.ingestion.crawler import path_under
+
+    return bool(exclude) and any(path_under(urlparse(url).path, p) for p in exclude)
+
+
+def _learn_exclude(session, site_id: str) -> list[str]:
+    from app.sites.settings import get_bot_settings
+
+    return list(get_bot_settings(session, site_id).learn_exclude)
+
+
+def _todo_rows(session, site_id: str):
+    """(id, url, passages, last modified) of the pages that still have something to learn."""
     has_ai = exists().where(Chunk.page_id == Page.id, Chunk.origin == "ai")
     needs_ctx = exists().where(Chunk.page_id == Page.id, Chunk.origin.is_(None), Chunk.context.is_(None))
     tried = Page.ai_skipped_hash.is_not(None) & (Page.ai_skipped_hash == Page.content_hash)
-    return list(session.scalars(select(Page.id).where(
+    passages = (select(func.count(Chunk.id)).where(Chunk.page_id == Page.id, Chunk.origin.is_(None))
+                .correlate(Page).scalar_subquery())
+    return session.execute(select(Page.id, Page.url, passages, Page.last_modified).where(
         Page.site_id == site_id, Page.content_type.in_(("html", "upload")), Page.status == "ok",
-        ((~has_ai) & ~tried) | needs_ctx)))
+        ((~has_ai) & ~tried) | needs_ctx)).all()
+
+
+def learning_order(rows) -> list:
+    """The pages in the order they are learned: the ones visitors ask about first, so a learning stopped after
+    a few hours has already done them. Not archives before archives, short and medium pages before very long
+    ones, pages close to the home page before deep ones, recently changed ones first among equals."""
+    from urllib.parse import unquote, urlparse
+
+    def key(row):
+        _, url, passages, modified = row
+        path = unquote(urlparse(url).path or "/")
+        depth = len([p for p in path.split("/") if p])
+        day = re.match(r"(\d{4})-(\d{2})-(\d{2})", modified or "")
+        newest_first = -int("".join(day.groups())) if day else 0
+        return (bool(ARCHIVE_HINT.search(path)), (passages or 0) > LONG_PAGE, depth, newest_first, url)
+
+    return sorted(rows, key=key)
+
+
+def pages_to_do(session, site_id: str, exclude: list[str] | None = None) -> list[str]:
+    """Pages without AI questions yet (and not already tried in this version), or with passages that have no
+    context sentence yet, in the order they are learned (learning_order). Pages under the bot's "do not learn"
+    paths are left out."""
+    exclude = _learn_exclude(session, site_id) if exclude is None else exclude
+    rows = [r for r in _todo_rows(session, site_id) if not _excluded(r[1], exclude)]
+    return [r[0] for r in learning_order(rows)]
+
+
+def excluded_count(session, site_id: str) -> int:
+    """Pages under the "do not learn" paths (only searched, never learned)."""
+    exclude = _learn_exclude(session, site_id)
+    if not exclude:
+        return 0
+    urls = session.scalars(select(Page.url).where(Page.site_id == site_id, Page.content_type.in_(("html", "upload")),
+                                                  Page.status == "ok")).all()
+    return sum(1 for u in urls if _excluded(u, exclude))
+
+
+def suggested_excludes(session, site_id: str, min_pages: int = 5) -> list[dict]:
+    """Areas of the site that look like archives (protocols, minutes) or are made of very long pages, among the
+    pages still to learn: offered in the dashboard for skipping, never skipped without the admin's click."""
+    from urllib.parse import unquote, urlparse
+
+    exclude = _learn_exclude(session, site_id)
+    areas: dict[str, dict] = {}
+    for _, url, passages, _ in _todo_rows(session, site_id):
+        if _excluded(url, exclude):
+            continue
+        parts = [p for p in unquote(urlparse(url).path or "/").split("/") if p]
+        if len(parts) < 2:
+            continue  # a page of its own (/about), not an area
+        area = "/" + parts[0] + "/"
+        a = areas.setdefault(area, {"path": area, "pages": 0, "passages": 0})
+        a["pages"] += 1
+        a["passages"] += passages or 0
+    out = []
+    for a in areas.values():
+        if a["pages"] < min_pages:
+            continue
+        avg = a["passages"] / a["pages"]
+        why = "archive" if ARCHIVE_HINT.search(a["path"]) else "long" if avg > LONG_PAGE else ""
+        if why:
+            out.append({"path": a["path"], "pages": a["pages"], "avg_passages": round(avg, 1), "why": why})
+    return sorted(out, key=lambda a: -a["pages"])[:6]
+
+
+def concurrency() -> int:
+    """How many pages are learned at the same time (LEARNING_CONCURRENCY; 0 = automatic)."""
+    from app.config import get_settings
+
+    st = get_settings()
+    if st.learning_concurrency > 0:
+        return min(st.learning_concurrency, 16)
+    base = (st.openai_base_url or "").lower() if st.llm_provider == "openai" else ""
+    local = st.llm_provider == "openai" and any(h in base for h in ("localhost", "127.0.0.1", ":11434", "0.0.0.0"))
+    return 1 if local else 4
 
 
 def site_wide_lines(session, site_id: str, share: float = 0.4) -> set[str]:
@@ -246,6 +343,15 @@ async def contextualize_page(session, page: Page, llm, embedder) -> int:
     """Writes the placing sentence of each passage of the page that has none, and its search embedding."""
     own = [c for c in sorted(page.chunks, key=lambda c: c.position) if c.origin != "ai"]
     todo = [c for c in own if c.context is None]
+    if not todo:
+        return 0
+    # A very long page (a council protocol of 60 passages) took a call for every 12 passages: only its first
+    # passages get a sentence, the rest are marked as tried and searched as written.
+    have = sum(1 for c in own if c.context)
+    room = max(0, CTX_MAX_PER_PAGE - have)
+    for c in todo[room:]:
+        c.context = ""
+    todo = todo[:room]
     if not todo:
         return 0
     page_text = "\n".join(c.text for c in own)
@@ -349,13 +455,20 @@ async def run(site_id: str) -> dict:
         if boiler:
             log.info("%s: %d lines repeat on most pages (menu, footer, widgets): not read by the learning",
                      site_id, len(boiler))
-        st["total"], st["skipped"] = len(todo), 0
-        log.info("%s: organising %d pages with the AI", site_id, len(todo))
-        for n, page_id in enumerate(todo, 1):
+        workers = concurrency()
+        st["total"], st["skipped"], st["workers"] = len(todo), 0, workers
+        log.info("%s: organising %d pages with the AI, %d at a time (most asked-about pages first)",
+                 site_id, len(todo), workers)
+        queue: asyncio.Queue = asyncio.Queue()
+        for page_id in todo:
+            queue.put_nowait(page_id)
+        finished: list[float] = []  # when each page was done: the time left comes from the recent pace
+
+        async def learn_one(page_id: str) -> None:
             with get_session() as s:
                 page = s.get(Page, page_id)
                 if page is None:
-                    continue
+                    return
                 try:
                     has_q = any(c.origin == "ai" for c in page.chunks)
                     if not has_q:
@@ -373,9 +486,24 @@ async def run(site_id: str) -> dict:
                 except Exception as exc:  # noqa: BLE001  (one bad page must not stop the job)
                     s.rollback()
                     log.warning("AI organising skipped %s: %s", page.url if page else page_id, exc)
-            st["done"] = n
-            if n % 50 == 0:
-                index_cache.invalidate(site_id)  # the new questions start helping right away
+
+        async def worker() -> None:
+            while True:
+                try:
+                    page_id = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    return
+                await learn_one(page_id)
+                st["done"] += 1
+                finished.append(time.time())
+                st["eta"] = time_left(finished, st["total"] - st["done"])
+                if st["done"] % 50 == 0:
+                    index_cache.invalidate(site_id)  # the new questions start helping right away
+
+        async with asyncio.TaskGroup() as group:  # stopping the learning stops every worker
+            for _ in range(min(workers, max(1, len(todo)))):
+                group.create_task(worker())
+        st.pop("eta", None)
         index_cache.invalidate(site_id)
         log.info("%s: AI organising finished, %d pages now have questions, %d had nothing to ask about",
                  site_id, st["added"], st["skipped"])
@@ -396,6 +524,21 @@ async def run(site_id: str) -> dict:
         index_cache.invalidate(site_id)
         st["finished_at"] = datetime.now(timezone.utc).isoformat()
     return st
+
+
+RECENT = 20  # pages the pace is measured on
+
+
+def time_left(finished: list[float], left: int) -> int | None:
+    """Seconds left at the pace of the last RECENT pages (not the average since the start: the first pages
+    are often slower, while the model loads, or faster, before the long ones). None until there is a pace."""
+    recent = finished[-RECENT:]
+    if left <= 0:
+        return 0
+    if len(recent) < 3:
+        return None
+    per_page = (recent[-1] - recent[0]) / (len(recent) - 1)
+    return int(per_page * left)
 
 
 async def _report(site, llm) -> None:

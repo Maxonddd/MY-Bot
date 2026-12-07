@@ -121,6 +121,9 @@ class Settings(BaseSettings):
     #   none       - nothing: the connection's own address; every forwarding header is ignored
     # Headers count only on a connection from this computer itself (the proxy), so a visitor cannot fake them.
     trusted_proxy: str = "cloudflare"
+    # Pages the learning (app/knowledge/enrich.py) works on at the same time. 0 = automatic: 1 with a model on this
+    # computer (one graphics card answers one request at a time; visitors come first), 4 with an AI service (API).
+    learning_concurrency: int = 0
     # ADMIN_TOKEN signs in only on the server's own computer. 1 = from anywhere (tests only; never on a shared server)
     admin_token_anywhere: bool = False
     # roles that must use two-step sign-in (an authenticator app); others may turn it on in their profile
