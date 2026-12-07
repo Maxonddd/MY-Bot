@@ -281,3 +281,37 @@ def test_the_messages_general_phrases_are_added_only_with_a_re_ranker(site, inge
 def test_a_small_word_with_and_stays_with_its_question_word():
     assert understand.split_questions("כמה עולה שכר הלימוד, ועם מי מדברים כדי לקבל ייעוץ?") == \
         ["כמה עולה שכר הלימוד", "עם מי מדברים כדי לקבל ייעוץ?"]
+
+
+
+# ---------- the model gives up on the whole message ----------
+
+class GivingUpLLM(SplittingLLM):
+    """Like a small model: answers "not found" for everything when one of the questions is not on the site."""
+
+    def __init__(self, parts, again="- **8:00 עד 20:00** [1]"):
+        super().__init__(parts)
+        self.again = again
+
+    async def stream(self, req):
+        self.calls.append("answer")
+        self.requests.append(req)
+        yield NO_ANSWER if req.unanswered or not self.again else self.again
+
+
+def test_when_the_model_gives_up_the_found_questions_are_answered(site, ingested):
+    llm = GivingUpLLM(["מה שעות הפתיחה של הספרייה?", "איזה צבע השטיח בלובי של הבניין הישן?"])
+    events, parts = _ask(site, llm, "מה שעות הפתיחה של הספרייה, ואיזה צבע השטיח בלובי של הבניין הישן?")
+    final = _final(events)
+    assert final["kind"] == "answer", final
+    assert llm.calls == ["understand", "answer", "answer"]  # asked once more, only then
+    again = llm.requests[1]
+    assert again.parts == [] and again.question == "מה שעות הפתיחה של הספרייה?" and again.unanswered == []
+    assert "8:00" in final["text"]
+    assert "- **איזה צבע השטיח בלובי של הבניין הישן?** לא מצאתי על זה מידע באתר." in final["text"]  # written here
+
+
+def test_if_it_gives_up_again_the_message_is_not_answered(site, ingested):
+    llm = GivingUpLLM(["מה שעות הפתיחה של הספרייה?", "איזה צבע השטיח בלובי של הבניין הישן?"], again="")
+    events, _ = _ask(site, llm, "מה שעות הפתיחה של הספרייה, ואיזה צבע השטיח בלובי של הבניין הישן?")
+    assert _final(events)["kind"] in ("abstain", "clarify")
