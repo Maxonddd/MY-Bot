@@ -195,3 +195,89 @@ def test_without_the_ai_several_questions_are_still_answered_one_by_one(site, in
     assert llm.name.startswith("offline")
     events, parts = _ask(site, llm, "מה שעות הפתיחה של הספרייה, כמה עולה שכר הלימוד, ומה מחיר החדר במעונות?")
     assert len(parts) == 3 and _final(events)["kind"] == "answer"
+
+
+# ---------- each part searched in the website's words ----------
+
+def test_a_part_carries_its_own_search_phrase():
+    out = ("INTENT: site\nQUESTION: x\nSEARCH: היסטוריה של המכללה\n"
+           "PART: מתי נוסדה המכללה? | שנת הייסוד\nPART: מי ייסד אותה? | מייסדי המכללה\n"
+           "PART: מי מנהל את מחלקת מדעי המחשב? | ראש המחלקה למדעי המחשב")
+    u = understand.parse(out, "מתי נוסדה המכללה וגם על ידי מי וגם מי מנהל את מחלקת מדעי המחשב")
+    assert u.parts == ["מתי נוסדה המכללה?", "מי ייסד אותה?", "מי מנהל את מחלקת מדעי המחשב?"]
+    assert u.part_searches == ["שנת הייסוד", "מייסדי המכללה", "ראש המחלקה למדעי המחשב"]
+    # a PART without a phrase (a small model may leave it out): searched with the question alone
+    u = understand.parse("INTENT: site\nPART: מה שעות הספרייה?\nPART: כמה עולה שכר הלימוד? | שכר לימוד",
+                         "מה שעות הספרייה וכמה עולה שכר הלימוד?")
+    assert u.part_searches == ["", "שכר לימוד"]
+
+
+class PhrasingLLM(SplittingLLM):
+    """Splits like a model that also writes a search phrase in the website's words after each part."""
+
+    def __init__(self, parts, phrases, searches=()):
+        super().__init__(parts)
+        self.phrases, self.searches = phrases, list(searches)
+
+    async def complete(self, system, user):
+        self.calls.append("understand")
+        q = user.split("New message:")[-1].strip()
+        return (f"INTENT: site\nQUESTION: {q}\n" + "".join(f"SEARCH: {s}\n" for s in self.searches) +
+                "".join(f"PART: {p} | {s}\n" for p, s in zip(self.parts, self.phrases)))
+
+
+@pytest.fixture
+def searched(monkeypatch):
+    """What each search of a message was asked with: (wordings, the question it was judged against)."""
+    from app.retrieval.retriever import Retriever
+
+    seen, original = [], Retriever.search
+
+    def spy(self, site_id, queries, k=None, **kw):
+        seen.append((list(queries) if not isinstance(queries, str) else [queries], kw.get("judge_query", "")))
+        return original(self, site_id, queries, k, **kw)
+
+    monkeypatch.setattr(Retriever, "search", spy)
+    return seen
+
+
+def test_a_differently_worded_part_is_searched_in_the_sites_words(site, ingested, searched):
+    """Seen on SCE: "who MANAGES the computer science department" was not found in a split message, although the
+    site says "the HEAD of the department" and a plain question found it: the part was searched in its own words
+    only. Now its search phrase in the website's words is searched as well, and the page is found."""
+    llm = PhrasingLLM(["מה שעות הפתיחה של הספרייה?", "מי מנהל את מחלקת מדעי המחשב?"],
+                      ["שעות פתיחה ספרייה", "ראש המחלקה למדעי המחשב"], searches=["שעות הספרייה"])
+    events, parts = _ask(site, llm, "מה שעות הפתיחה של הספרייה ומי מנהל את מחלקת מדעי המחשב?")
+    assert len(parts) == 2 and _final(events)["kind"] == "answer"
+    asked = dict((judge, queries) for queries, judge in searched if judge in parts)
+    assert asked["מי מנהל את מחלקת מדעי המחשב?"][:2] == ["מי מנהל את מחלקת מדעי המחשב?", "ראש המחלקה למדעי המחשב"]
+    req = llm.requests[0]
+    assert req.unanswered == []
+    assert any("ראש המחלקה למדעי המחשב" in p.text for p in req.passages)
+
+
+def test_the_messages_general_phrases_are_added_only_with_a_re_ranker(site, ingested, searched, monkeypatch):
+    """With a re-ranker every candidate is judged against its own part, so the message's general phrases only add
+    candidates. Without one, they could make a part look answered by another part's page: left out."""
+    from app.retrieval import retriever as r
+
+    llm = PhrasingLLM(["מה שעות הפתיחה של הספרייה?", "כמה עולה שכר הלימוד?"], ["שעות ספרייה", "שכר לימוד"],
+                      searches=["מעונות הסטודנטים"])
+    _ask(site, llm, "מה שעות הפתיחה של הספרייה וכמה עולה שכר הלימוד?")
+    assert all("מעונות הסטודנטים" not in queries for queries, judge in searched if judge.startswith(("מה", "כמה")))
+
+    class Judge:  # a re-ranker that likes every passage
+        def scores(self, query, results):
+            return [0.9 for _ in results]
+
+    monkeypatch.setattr(r, "get_reranker", lambda: Judge())
+    searched.clear()
+    _ask(site, PhrasingLLM(llm.parts, llm.phrases, searches=["מעונות הסטודנטים"]),
+         "מה שעות הפתיחה של הספרייה וכמה עולה שכר הלימוד?")
+    per_part = [queries for queries, judge in searched if judge in llm.parts]
+    assert per_part and all("מעונות הסטודנטים" in q for q in per_part)
+
+
+def test_a_small_word_with_and_stays_with_its_question_word():
+    assert understand.split_questions("כמה עולה שכר הלימוד, ועם מי מדברים כדי לקבל ייעוץ?") == \
+        ["כמה עולה שכר הלימוד", "עם מי מדברים כדי לקבל ייעוץ?"]

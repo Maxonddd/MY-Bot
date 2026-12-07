@@ -9,7 +9,8 @@ Test set format (JSON Lines), one question per line:
   Several questions in one message: "expected_urls": [...] (every page must be cited) and "expected_parts": the
   number of separate questions the bot should split it into (0 = one question, must not be split).
   Ready sets: testset.demo.jsonl, testset.adversarial.demo.jsonl (robustness / "red teaming"),
-  testset.multi.demo.jsonl (several questions in one message, and single questions that must stay whole).
+  testset.multi.demo.jsonl (several questions in one message, single questions that must stay whole, and
+  parts asked in other words than the site uses: "who manages" for "the head of").
 
 Metrics:
   hit@k               the expected page is among the top-k retrieved passages (answerable only)

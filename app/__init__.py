@@ -13,4 +13,4 @@ import warnings  # noqa: E402
 
 warnings.filterwarnings("ignore", message="SOCKS support in urllib3 requires")
 
-__version__ = "2026.12.07.6"  # = the newest entry in app/changelog.json (tests/test_changelog.py)
+__version__ = "2026.12.07.7"  # = the newest entry in app/changelog.json (tests/test_changelog.py)
