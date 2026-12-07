@@ -2789,21 +2789,64 @@
   }
   function botName(id) { var b = bots.filter(function (x) { return x.id === id; })[0]; return b ? b.name : id; }
   // The test chat in the corner: always the bot of the department open in the dashboard.
+  // On a phone the open chat fills the screen, so the frame covers the whole page. Two things keep the page
+  // usable after the chat closes, whatever closed it (its X, or the phone's Back):
+  //  - the frame's address is changed with location.replace, never by setting src again, so it adds no step
+  //    to the browser's history. Before, Back took the frame one step back: the chat vanished but the frame
+  //    stayed full screen and transparent, and the menu button could no longer be pressed.
+  //  - opening the chat on a phone adds one history step, so Back closes the chat (and only the chat). When
+  //    the chat is closed with its X, that step is taken back, once.
+  var tryPushed = false;
+  function tryPhone() { return !!(window.matchMedia && window.matchMedia("(max-width: 600px)").matches); }
+  function setTryOpen(fr, open) {
+    fr.classList.toggle("open", !!open);
+    if (open && tryPhone() && !tryPushed) {
+      tryPushed = true;
+      try { history.pushState({ scbChat: true }, "", location.href); } catch (e) { tryPushed = false; }
+    }
+    if (!open && tryPushed) {
+      tryPushed = false;
+      if (history.state && history.state.scbChat) history.back();
+    }
+  }
+  function tryGo(fr, src) {
+    fr.dataset.src = src;
+    var w = null;
+    try { w = fr.contentWindow; } catch (e) {}
+    if (w && w.location) { try { w.location.replace(src); return; } catch (e) {} }
+    fr.setAttribute("src", src);
+  }
+  window.updateTryBot = updateTryBot;  // the theme button (another script) reloads the chat in the new theme
   function updateTryBot() {
     var fr = document.getElementById("botTry");
     if (!fr) {
       fr = document.createElement("iframe");
       fr.id = "botTry"; fr.title = "ניסוי הבוט"; fr.setAttribute("allowtransparency", "true");
+      fr.dataset.src = "";
       document.body.appendChild(fr);
       window.addEventListener("message", function (e) {
-        if (e.source === fr.contentWindow && e.data && e.data.scb === "toggle") fr.classList.toggle("open", !!e.data.open);
+        if (e.source === fr.contentWindow && e.data && e.data.scb === "toggle") setTryOpen(fr, !!e.data.open);
+      });
+      // a page that (re)loads in the frame starts with the chat closed
+      fr.addEventListener("load", function () { setTryOpen(fr, false); });
+      window.addEventListener("popstate", function () {
+        if (history.state && history.state.scbChat) return;
+        tryPushed = false;  // this Back took our step away
+        if (!fr.classList.contains("open")) return;
+        fr.classList.remove("open");
+        try { fr.contentWindow.postMessage({ scb: "close" }, location.origin); } catch (e) {}
       });
     }
     var b = bots.filter(function (x) { return x.id === currentBot(); })[0];
-    if (!b || !b.public_key || !signedIn) { fr.hidden = true; fr.removeAttribute("src"); return; }
+    if (!b || !b.public_key || !signedIn) {
+      setTryOpen(fr, false); fr.hidden = true;
+      if (fr.dataset.src) tryGo(fr, "about:blank");
+      fr.dataset.src = "";
+      return;
+    }
     var src = "/demo/embed.html?key=" + encodeURIComponent(b.public_key) + "&scheme=" + (document.documentElement.dataset.theme || "light");
     fr.hidden = false;
-    if (fr.getAttribute("src") !== src) { fr.classList.remove("open"); fr.setAttribute("src", src); }
+    if (fr.dataset.src !== src) { setTryOpen(fr, false); tryGo(fr, src); }
   }
   function loadBots() {
     return api("/api/v1/admin/sites").then(function (rows) {

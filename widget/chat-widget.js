@@ -515,6 +515,16 @@
     panel.style.top = vv.offsetTop + "px";
     panel.style.bottom = "auto";
   }
+  // In the dashboard's test frame: the dashboard closes the chat when the phone's Back is used, and is told
+  // when this page goes away, so its frame never stays full screen over the page.
+  if (FRAMED) {
+    window.addEventListener("message", function (e) {
+      if (e.source === window.parent && e.data && e.data.scb === "close" && state.open) toggle(false);
+    });
+    window.addEventListener("pagehide", function () {
+      try { window.parent.postMessage({ scb: "toggle", open: false }, "*"); } catch (e) {}
+    });
+  }
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", fitToScreen);
     window.visualViewport.addEventListener("scroll", fitToScreen);
