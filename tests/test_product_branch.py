@@ -20,7 +20,7 @@ def _git(*args: str) -> str:
 
 
 def _main_ref() -> str | None:
-    for ref in ("origin/main", "main"):
+    for ref in ("main", "origin/main"):  # the local main first: it is the one this branch merged
         try:
             _git("rev-parse", "--verify", "-q", ref)
             return ref
