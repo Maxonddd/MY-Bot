@@ -763,9 +763,13 @@ class ChatService:
         if u.parts and u.intent not in ("chat", "person"):
             # Several separate questions in one message: each is searched on its own, so every one of them gets
             # passages (one search for the whole message gave all its places to the most specific question).
-            parts = [p for p in (strip_pii_labels(p) if hidden else p for p in u.parts) if p.strip()]
+            clean = (lambda q: strip_pii_labels(q) if hidden else q)
+            pairs = [(clean(p), clean(s)) for p, s in zip(u.parts, u.part_searches or [""] * len(u.parts))]
+            pairs = [(p, s) for p, s in pairs if p.strip()]
+            parts = [p for p, _ in pairs]
             self.language = lang
-            results, flags = await asyncio.to_thread(self._search_parts, parts)
+            results, flags = await asyncio.to_thread(self._search_parts, parts, [s for _, s in pairs],
+                                                     [clean(q) for q in u.searches])
             log.info("several questions: %d, answered on the site: %s", len(parts),
                      [i + 1 for i, ok in enumerate(flags) if ok])
             if any(flags):
@@ -830,18 +834,31 @@ class ChatService:
                                 near=gate / 3 if judged else None):
             yield ev
 
-    PER_PART = 3  # passages for each separate question of a message
+    PER_PART = 4  # passages for each separate question of a message
     MAX_PASSAGES_MULTI = 10
 
-    def _search_parts(self, parts: list[str]) -> tuple[list[RetrievedChunk], list[bool]]:
-        """Each separate question searched alone, with its own gate: its best passages and whether the site answers
-        it. The passages of all of them together, in the order of the questions, without repeats."""
+    def _search_parts(self, parts: list[str], phrases: list[str] | None = None,
+                      general: list[str] | None = None) -> tuple[list[RetrievedChunk], list[bool]]:
+        """Each separate question searched on its own, with its own gate: its best passages and whether the site
+        answers it. The passages of all of them together, in the order of the questions, without repeats.
+        Searched with the question, its own search phrase in the website's words (the model wrote it after the
+        PART: "who manages the department" -> "head of the department") and the message's general search phrases
+        as more candidates when a re-ranker judges every candidate against this question alone (judge_query), so a
+        passage that answers another part does not take its place."""
+        phrases = list(phrases or [])
+        from app.retrieval.retriever import get_reranker
+
+        # Without a re-ranker the closeness of the best wording decides, so the message's general phrases (which
+        # may match another part) would make a part look answered: only the part's own wordings are used then.
+        extra = [q for q in (general or []) if q.strip()] if get_reranker() is not None else []
         offline = self.llm.name.startswith("offline")
         results: list[RetrievedChunk] = []
         seen: set[str] = set()
         flags: list[bool] = []
-        for part in parts:
-            found = self.retriever.search(self.site.id, [part], k=self.PER_PART, judge_query=part,
+        for i, part in enumerate(parts):
+            own = phrases[i].strip() if i < len(phrases) and phrases[i] else ""
+            queries = list(dict.fromkeys([part] + ([own] if own else []) + extra))
+            found = self.retriever.search(self.site.id, queries, k=self.PER_PART, judge_query=part,
                                           knowledge=self.bot.knowledge_mode, language=self.language)
             ok = found.answers(offline, loose=False)
             flags.append(ok)

@@ -44,8 +44,8 @@ UNDERSTAND = (
     "QUESTION: <the visitor's question as one complete sentence>\n"
     "SEARCH: <a short search phrase>\n"
     "SEARCH: <another short search phrase, optional>\n"
-    "PART: <only if the message asks several separate questions: one of them>\n"
-    "PART: <the next one>\n\n"
+    "PART: <only if the message asks several separate questions: one of them> | <a search phrase for it>\n"
+    "PART: <the next one> | <a search phrase for it>\n\n"
     "INTENT is one of:\n"
     "site - asks about {site} or anything whose answer could be specific to it (services, prices, dates, "
     "hours, people, history, contact, location, jobs, how to do something there). When in doubt: site.\n"
@@ -63,7 +63,9 @@ UNDERSTAND = (
     "was it founded, who founded it, and what is studied in computer science?\"): one PART line per question, "
     "in order, each a complete question in {language} with the subject filled in. Several details of the SAME "
     "thing are one question, never split (\"when and where do I register?\", \"what are the hours and the "
-    "address of the library?\"). For one question, write no PART line at all."
+    "address of the library?\"). For one question, write no PART line at all. After each PART question write \" | \" "
+    "and a short search phrase for it with the words a website would use (\"who manages the department\" -> "
+    "\"head of the department\")."
 )
 
 # A label anywhere in a line ("1. INTENT: site", "**QUESTION:** ..."); markdown is removed first.
@@ -80,6 +82,8 @@ class Understanding:
     searches: list[str] = field(default_factory=list)
     ok: bool = False  # False: the AI step was skipped or failed, the message is used as written
     parts: list[str] = field(default_factory=list)  # separate questions in one message (2-4), else empty
+    # for each part, a search phrase in the website's words the model wrote after it ("" when none)
+    part_searches: list[str] = field(default_factory=list)
 
     def queries(self, original: str) -> list[str]:
         """What is searched: the visitor's own words first (always), then the understood question and the
@@ -108,9 +112,16 @@ def parse(out: str, original: str) -> Understanding:
         return Understanding(question=original, parts=choose_parts([], original))
     question = (found.get("QUESTION") or [original])[0][:300]
     searches = list(dict.fromkeys(s[:120] for s in (found.get("SEARCH") or [])))[:3]
-    parts = list(dict.fromkeys(p[:300] for p in (found.get("PART") or []) if len(p) >= 4))[:MAX_PARTS]
-    return Understanding(intent=intent, question=question, searches=searches, ok=True,
-                         parts=choose_parts(parts if len(parts) >= 2 else [], original))
+    phrase_of: dict[str, str] = {}
+    for line in found.get("PART") or []:
+        question_part, _, phrase = line.partition("|")
+        question_part, phrase = question_part.strip()[:300], phrase.strip(" \"'")[:120]
+        if len(question_part) >= 4 and question_part not in phrase_of:
+            phrase_of[question_part] = phrase
+    parts = list(phrase_of)[:MAX_PARTS]
+    chosen = choose_parts(parts if len(parts) >= 2 else [], original)
+    return Understanding(intent=intent, question=question, searches=searches, ok=True, parts=chosen,
+                         part_searches=[phrase_of.get(p, "") for p in chosen])
 
 
 # Words that open a question. The weak ones ("is", "can", "האם", "אפשר") open one only right after a question mark, a
@@ -123,6 +134,11 @@ _WEAK_OPENERS = {"האם", "אפשר", "ניתן", "is", "are", "can", "do", "do
 _LEADING = {"עד", "על", "ידי", "של", "עם", "אל", "בין", "by", "until", "from", "to", "for", "of", "with", "at", "in", "on"}
 _FILLER = {"ו", "and", "also", "גם", "או", "or", "the", "a", "an", "לדעתך", "בעצם", "please", "בבקשה", "שלום", "היי",
            "הי", "hi", "hello", "hey", "תודה", "thanks"}
+def _leading(token: str) -> bool:
+    """A small word that belongs to the question word after it, also with "and" in front ("ועם מי", "ועד מתי")."""
+    return token in _LEADING or (token.startswith("ו") and token[1:] in _LEADING)
+
+
 _TOKEN = re.compile(r"[\w\u0590-\u05ff'\"״-]+|[?;؟\n]")
 
 
@@ -142,7 +158,7 @@ def _opener(token: str, after_break: bool) -> tuple[bool, bool]:
 
 def _content(token: str) -> bool:
     word = token[1:] if token.startswith("ו") and len(token) > 2 else token
-    return not (token in _FILLER or word in _FILLER or token in _LEADING or len(token) <= 1
+    return not (token in _FILLER or word in _FILLER or _leading(token) or len(token) <= 1
                 or token in _QUESTION_OPENERS or token in _WEAK_OPENERS)
 
 
@@ -163,7 +179,7 @@ def split_questions(text: str) -> list[str]:
         opens, _ = _opener(low, after_break)
         if opens:
             j = i
-            while j > 0 and tokens[j - 1][0].lower() in _LEADING:
+            while j > 0 and _leading(tokens[j - 1][0].lower()):
                 j -= 1
             cuts.append(tokens[j][1])
         after_break = low in ("ו", "and") or bool(re.search(r",\s*$", text[:start]))
@@ -191,7 +207,7 @@ def split_questions(text: str) -> list[str]:
     def tidy(q: str) -> str:
         q = re.sub(r"(?:[\s,]+(?:and|ו))+\s*$", "", q.strip(" ,;\n"), flags=re.I).strip(" ,;\n")
         first = q.split(maxsplit=1)[0] if q.split() else ""
-        if first.startswith("ו") and _opener(first.lower(), True)[0]:
+        if first.startswith("ו") and (_opener(first.lower(), True)[0] or first[1:].lower() in _LEADING):
             q = q[1:]  # "ומה מחיר החדר" -> "מה מחיר החדר"
         elif first.lower() == "and":
             q = q[3:].lstrip()

@@ -10,3 +10,5 @@
 {"category": "single_not_split", "question": "מה שעות הפתיחה והכתובת של הספרייה?", "expected_url": "/demo/site/students/library.html", "expected_parts": 0}
 {"category": "single_not_split", "question": "When and where do I register?", "expected_url": "/demo/site/admissions.html", "expected_parts": 0}
 {"category": "single_not_split", "question": "כמה ספרים אפשר להשאיל ולכמה זמן?", "expected_url": "/demo/site/students/library.html", "expected_parts": 0}
+{"category": "multi_other_words", "question": "מה שעות הפתיחה של הספרייה, ומי מנהל את מחלקת מדעי המחשב?", "expected_urls": ["/demo/site/students/library.html", "/demo/site/programs/computer-science.html"], "expected_parts": 2}
+{"category": "multi_other_words", "question": "כמה עולה שכר הלימוד, ועם מי מדברים כדי לקבל ייעוץ לפני ההרשמה?", "expected_urls": ["/demo/site/students/tuition.html", "/demo/site/admissions.html"], "expected_parts": 2}
