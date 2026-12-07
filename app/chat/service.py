@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.chat import live
-from app.chat.guardrails import (drop_unsupported_fact_lines, unsupported_facts, visible_answer, cited_numbers, faithfulness, has_foreign_script, remove_invalid_citations,
+from app.chat.guardrails import (drop_unsupported_fact_lines, unsupported_facts, visible_answer, cited_numbers, faithfulness, has_foreign_script, remove_invalid_citations, trim_bold,
                                  strip_citations, wrong_language)
 from app.config import get_settings
 from app.db.models import Chunk, Conversation, Message, Page
@@ -1336,6 +1336,7 @@ class ChatService:
                 log.info("guardrail: facts that are not in the passages: %s", missing)
                 answer = drop_unsupported_fact_lines(answer, context, text) or ""
         answer = visible_answer(answer)  # never an empty bubble, never a "Sources:" line with nothing above it
+        answer = trim_bold(answer)  # a whole sentence in bold: only the key facts are bold
         faith = faithfulness(answer, context) if NO_ANSWER not in answer else 0.0
         if ungrounded_reply and answer and NO_ANSWER not in answer and faith < self.settings.v2_min_overlap:
             # the message is not about the site and the answer shares nothing with the passages: it came from

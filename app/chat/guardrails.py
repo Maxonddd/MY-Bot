@@ -102,6 +102,36 @@ def drop_source_labels(text: str) -> str:
     return re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
 
 
+_BOLD = re.compile(r"\*\*([^*\n]+?)\*\*")
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.split(r"\s+", ANY_CITE_RE.sub(" ", text).replace("*", " ")) if re.search(r"\w", w)]
+
+
+def trim_bold(text: str) -> str:
+    """Bold is for the few key facts ("SCE נוסדה בשנת **1995**"). A small model often bolds the whole sentence
+    ("**SCE נוסדה בשנת 1995.**"), and then nothing stands out. In a line where most words are bold and the bold
+    is a sentence (4 words or more, or a shorter one that ends with a full stop), the bold is removed. Kept: a
+    short fact on its own ("- **8:00 עד 20:00** [1]") and a short title or question ("**מתי נוסדה SCE?**",
+    "**שעות פתיחה:**")."""
+    out = []
+    for line in (text or "").splitlines():
+        spans = _BOLD.findall(line)
+        if not spans:
+            out.append(line)
+            continue
+        rest = _BOLD.sub(" ", re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line))
+        bold_words = sum(len(_words(b)) for b in spans)
+        all_words = bold_words + len(_words(rest))
+        heading = len(spans) == 1 and spans[0].rstrip().endswith((":", "?", "：")) and bold_words <= 8
+        sentence = bold_words >= 4 or any(b.rstrip().endswith((".", "!")) for b in spans)
+        if all_words and bold_words / all_words >= 0.6 and sentence and not heading:
+            line = _BOLD.sub(lambda m: m.group(1), line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def remove_invalid_citations(answer: str, max_n: int) -> str:
     """Combined citations are split ([1,2] -> [1][2]) and numbers with no passage are dropped. A label the
     model put around them ("(מקור: [1])") is removed, the numbers stay."""

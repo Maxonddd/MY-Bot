@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.chat.guardrails import drop_source_labels, remove_invalid_citations
+from app.chat.guardrails import drop_source_labels, remove_invalid_citations, trim_bold
 from app.llm.prompts import GenerationRequest, Passage, build_messages
 from tests.test_multi_questions import SplittingLLM, _ask, _final
 
@@ -75,3 +75,50 @@ def test_the_prompt_asks_for_bare_numbers_and_bold_key_facts(style):
     assert "Never wrap" in system and "(מקור: [1])" in system
     assert "**bold**" in system and "never a whole sentence" in system
     assert "a year or date" in system and "opening hours" in system
+
+
+# ---------- bold only on the key facts ----------
+
+@pytest.mark.parametrize("line, expected", [
+    ("- **SCE נוסדה בשנת 1995.**", "- SCE נוסדה בשנת 1995."),
+    ("- **מייסד SCE הוא פרופ' יהודה חדד.** [1]", "- מייסד SCE הוא פרופ' יהודה חדד. [1]"),
+    ("**מנהל המחלקה הוא פרופ' שלמה גרינברג**", "מנהל המחלקה הוא פרופ' שלמה גרינברג"),
+    ("- **נוסדה ב-1995.** [1]", "- נוסדה ב-1995. [1]"),
+    ("**The library is open** from **8:00** to 20:00.", "The library is open from 8:00 to 20:00."),
+])
+def test_a_sentence_in_bold_loses_its_bold(line, expected):
+    assert trim_bold(line) == expected
+
+
+@pytest.mark.parametrize("line", [
+    "- SCE נוסדה בשנת **1995** [1].",
+    "- המייסד הוא **פרופ' יהודה חדד** [1].",
+    "- **8:00 עד 20:00** [1]",
+    "- **10,900 ש\"ח** [2]",
+    "- **מתי נוסדה SCE?**",
+    "**שעות פתיחה:**",
+    "**SCE** היא מכללה להנדסה בבאר שבע.",
+])
+def test_bold_on_a_key_fact_or_a_short_title_stays(line):
+    assert trim_bold(line) == line
+
+
+class AllBoldLLM(SplittingLLM):
+    async def stream(self, req):
+        self.calls.append("answer")
+        self.requests.append(req)
+        yield "- **הספרייה פתוחה בין 8:00 ל-20:00.** [1]\n- בימי ו' היא פתוחה עד **20:00** [1]."
+
+
+def test_the_visitor_gets_bold_only_on_the_key_facts(site, ingested):
+    final = _final(_ask(site, AllBoldLLM(), "מה שעות הספרייה?")[0])
+    assert final["kind"] == "answer", final
+    assert "**הספרייה" not in final["text"] and "הספרייה פתוחה בין 8:00 ל-20:00." in final["text"]
+    assert "עד **20:00**" in final["text"]
+
+
+def test_the_prompt_shows_right_and_wrong_bold():
+    req = GenerationRequest(question="מתי נוסד?", language="he", site_name="SCE",
+                            passages=[Passage(1, "t", "https://x/a", "טקסט")])
+    system, _ = build_messages(req)
+    assert "Right: SCE נוסדה בשנת **1995**. Wrong: **SCE נוסדה בשנת 1995.**" in system
