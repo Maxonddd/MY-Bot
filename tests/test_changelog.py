@@ -106,31 +106,35 @@ def test_an_edition_file_is_merged_in_version_order(tmp_path, monkeypatch):
     path = tmp_path / "changelog.product.json"
     path.write_text(json.dumps(extra, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(changelog, "EDITION_PATH", path)
-    for f in (changelog.edition_entries, changelog.entries):
-        f.cache_clear()
-    try:
-        merged = [e["version"] for e in changelog.entries()]
-        assert merged[:3] == [newest + ".2", newest + ".1", newest]
-        assert changelog.latest_version() == newest + ".2"
-        assert changelog.edition() == "product"  # the dashboard shows "Product"
-        assert len(merged) == len(core) + 2
-        # a later core version is newer than the edition's entries built on the one before it
-        assert changelog.version_key(newest + ".1") < changelog.version_key(newest[:-1] + str(int(newest[-1]) + 1))
-        # agents do not see admin-only edition entries
-        assert all(e["version"] not in (newest + ".1", newest + ".2") for e in changelog.for_role("agent"))
-    finally:
-        for f in (changelog.edition_entries, changelog.entries):
-            f.cache_clear()
+    merged = [e["version"] for e in changelog.entries()]
+    assert merged[:3] == [newest + ".2", newest + ".1", newest]
+    assert changelog.latest_version() == newest + ".2"
+    assert changelog.edition() == "product"  # the dashboard shows "Product"
+    assert len(merged) == len(core) + 2
+    # a later core version is newer than the edition's entries built on the one before it
+    assert changelog.version_key(newest + ".1") < changelog.version_key(newest[:-1] + str(int(newest[-1]) + 1))
+    # agents do not see admin-only edition entries
+    assert all(e["version"] not in (newest + ".1", newest + ".2") for e in changelog.for_role("agent"))
 
 
 def test_without_an_edition_file_only_the_core_is_shown(tmp_path, monkeypatch):
     monkeypatch.setattr(changelog, "EDITION_PATH", tmp_path / "missing.json")
-    for f in (changelog.edition_entries, changelog.entries):
-        f.cache_clear()
-    try:
-        assert changelog.entries() == changelog.core_entries()
-        assert changelog.latest_version() == __version__
-        assert changelog.edition() == "core"  # the dashboard shows "ליבה"
-    finally:
-        for f in (changelog.edition_entries, changelog.entries):
-            f.cache_clear()
+    assert changelog.entries() == changelog.core_entries()
+    assert changelog.latest_version() == __version__
+    assert changelog.edition() == "core"  # the dashboard shows "ליבה"
+
+
+def test_a_changed_file_shows_without_a_restart(tmp_path, monkeypatch):
+    """Seen after a "git pull": a line removed from "what's new" stayed until the server restarted."""
+    import json
+    import os
+
+    path = tmp_path / "changelog.json"
+    rows = changelog.core_entries()[:1]
+    path.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(changelog, "PATH", path)
+    assert len(changelog.entries()[0]["items"]) == len(rows[0]["items"])
+    shorter = [{**rows[0], "items": rows[0]["items"][:1]}]
+    path.write_text(json.dumps(shorter, ensure_ascii=False), encoding="utf-8")
+    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 10 ** 9))
+    assert len(changelog.entries()[0]["items"]) == 1
