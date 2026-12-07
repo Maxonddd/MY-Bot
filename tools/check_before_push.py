@@ -8,7 +8,9 @@ It fails (exit code 1, with the file names) on:
 * bots created on a machine (config/sites/*.yaml other than the demo): they are a customer's data, not code;
 * the downloaded tunnel program (tools/cloudflared*), very large files;
 * text that looks like a real secret: private keys, API keys (Google, OpenAI, GitHub, Slack, AWS), or a
-  real ADMIN_TOKEN / password value written in a tracked file.
+  real ADMIN_TOKEN / password value written in a tracked file;
+* a commit message (not pushed yet) that credits a co-author or a writing tool: the project's history shows only
+  its own authors. To fix the last commit's message:  git commit --amend
 Nothing is changed or deleted: it only reports. To take a file out of git but keep it on disk:
     git rm --cached <file>
 """
@@ -58,6 +60,34 @@ def git(*args: str) -> list[str]:
     if out.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed: {out.stderr.strip() or out.stdout.strip()}")
     return [line for line in out.stdout.splitlines() if line.strip()]
+
+
+# Credit lines in a commit message: a co-author trailer, a "generated with" line, or an AI assistant's name. The
+# name is built from parts so that this file itself does not carry it.
+_ASSISTANT = "cl" + "aude"
+CREDIT_PATTERNS = [
+    (re.compile(r"^\s*co-authored-by\s*:", re.I | re.M), "שורת Co-Authored-By"),
+    (re.compile(r"generated (?:with|by)\b", re.I), "שורת \"Generated with\""),
+    (re.compile(r"\b" + _ASSISTANT + r"\b|" + "anth" + "ropic", re.I), "שם של כלי AI"),
+]
+
+
+def unpushed_commits() -> list[str]:
+    """Commits on local branches that no remote branch has yet (all of them when there is no remote)."""
+    return git("rev-list", "--branches", "--not", "--remotes")
+
+
+def message_problems(commits: list[str] | None = None) -> list[tuple[str, str]]:
+    found = []
+    for sha in unpushed_commits() if commits is None else commits:
+        msg = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=ROOT, capture_output=True,
+                             text=True).stdout
+        for pattern, why in CREDIT_PATTERNS:
+            if pattern.search(msg):
+                found.append((f"commit {sha[:10]}: {msg.splitlines()[0][:70] if msg else ''}",
+                              f"בהודעת ה-commit יש {why}. ההיסטוריה מציגה רק את מחברי הפרויקט."))
+                break
+    return found
 
 
 def files_to_check() -> list[str]:
@@ -127,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if args.install:
         install()
-    found = problems(files_to_check())
+    found = problems(files_to_check()) + message_problems()
     if not found:
         print("בסדר: אין ב-git קבצים רגישים או סודות.")
         return 0
@@ -135,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     for rel, why in found:
         print(f"  {rel}\n      {why}")
     print("\nלהוציא קובץ מ-git ולהשאיר אותו במחשב:  git rm --cached <file>   (ותיקייה: git rm -r --cached <folder>)")
+    print("לתקן את ההודעה של ה-commit האחרון:  git commit --amend")
     print("ואחר כך:  git commit  ושוב את הבדיקה.")
     return 1
 

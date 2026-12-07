@@ -168,6 +168,7 @@ class ChatService:
                  llm: LLMProvider | None = None, internal: bool = False):
         self.stage = "start"  # the step being done now, for the log when a visitor disconnects (turns.py)
         self.parts: list[str] = []  # the separate questions the last message was split into (evaluation, logs)
+        self.language: str | None = None  # the conversation's language, for preferring passages in it
         self.internal = internal  # a test question of the bot itself (check questions, the end-to-end report)
         self.session = session
         self.site = site
@@ -763,6 +764,7 @@ class ChatService:
             # Several separate questions in one message: each is searched on its own, so every one of them gets
             # passages (one search for the whole message gave all its places to the most specific question).
             parts = [p for p in (strip_pii_labels(p) if hidden else p for p in u.parts) if p.strip()]
+            self.language = lang
             results, flags = await asyncio.to_thread(self._search_parts, parts)
             log.info("several questions: %d, answered on the site: %s", len(parts),
                      [i + 1 for i, ok in enumerate(flags) if ok])
@@ -777,7 +779,7 @@ class ChatService:
         # In a worker thread: the re-ranker can take seconds on a CPU, and meanwhile the server (other chats,
         # the dashboard) must keep answering.
         found = await asyncio.to_thread(self.retriever.search, self.site.id, queries, judge_query=judge,
-                                        knowledge=self.bot.knowledge_mode)
+                                        knowledge=self.bot.knowledge_mode, language=lang)
         results, confidence, judged = found.results, found.confidence, found.judged
         offline = self.llm.name.startswith("offline")
         loose = is_loose_words(core) and not (u.ok and u.question.strip() != core.strip() and is_full_question(u.question))
@@ -840,7 +842,7 @@ class ChatService:
         flags: list[bool] = []
         for part in parts:
             found = self.retriever.search(self.site.id, [part], k=self.PER_PART, judge_query=part,
-                                          knowledge=self.bot.knowledge_mode)
+                                          knowledge=self.bot.knowledge_mode, language=self.language)
             ok = found.answers(offline, loose=False)
             flags.append(ok)
             for r in found.results if ok else []:
