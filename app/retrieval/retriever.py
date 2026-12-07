@@ -27,6 +27,16 @@ DENSE_WEIGHT = 0.55
 SPARSE_WEIGHT = 0.45
 PDF_WEIGHT = 0.85   # PDFs linked from the site rank below the site's own pages of similar relevance
 KB_PRIORITY = 1.25  # "knowledge base first": its passages outrank site passages of similar relevance
+# A passage in another language than the question ranks below one of similar relevance in the question's language:
+# "מתי נוסד SCE?" is answered from the Hebrew history page, not the French one that says the same. When only the
+# other language has the answer, it still wins (a weight, not a filter).
+LANGUAGE_WEIGHT = 0.85
+
+
+def language_weight(passage_language: str | None, language: str | None) -> float:
+    if not language or not passage_language or passage_language == language:
+        return 1.0
+    return LANGUAGE_WEIGHT
 
 
 def readable_title(page_title: str, url: str, heading: str, lang: str = "he") -> str:
@@ -151,10 +161,11 @@ class Retriever:
 
     def search(self, site_id: str, queries, k: int | None = None, *, judge_query: str = "",
                mode: str = "hybrid", knowledge: str = "kb_first", pdfs: bool = True, learned: bool = True,
-               context: bool = True, rerank: bool | None = None) -> Found:
+               context: bool = True, rerank: bool | None = None, language: str | None = None) -> Found:
         """queries: one text or several wordings of the same question (the visitor's own words first).
         mode: "hybrid" (both lists), "dense" (meaning only) or "sparse" (words only), for the evaluation.
-        rerank: None = when a re-ranker is installed, True = required, False = never."""
+        rerank: None = when a re-ranker is installed, True = required, False = never.
+        language: the question's language ("he" / "en"): passages in it are preferred (LANGUAGE_WEIGHT)."""
         st = get_settings()
         k = k or st.retrieval_top_k
         if isinstance(queries, str):
@@ -234,9 +245,10 @@ class Retriever:
                               if mode == "sparse" or r.dense >= st.min_dense_relevance), default=0.0)
 
         def priority(r: RetrievedChunk) -> float:  # the bot owner's own answers first, linked PDFs last
+            same = language_weight(r.chunk.language, language)  # then the question's language
             if knowledge == "kb_first" and r.chunk.source == "kb":
-                return r.relevance * KB_PRIORITY
-            return r.relevance * (PDF_WEIGHT if r.chunk.is_pdf else 1.0)
+                return r.relevance * KB_PRIORITY * same
+            return r.relevance * (PDF_WEIGHT if r.chunk.is_pdf else 1.0) * same
 
         results.sort(key=priority, reverse=True)
         return Found(self._diverse(results, k), float(confidence), reranker is not None)

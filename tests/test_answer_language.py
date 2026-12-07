@@ -69,3 +69,27 @@ def test_the_prompt_reminds_the_model_of_the_language():
     assert "Answer in English, even when the passages are in Hebrew" in msgs[-1]["content"]
     he = GenerationRequest(question="מתי נרשמים?", language="he", site_name="מכללה", passages=[])
     assert "even when the passages" not in build_messages(he)[1][-1]["content"]
+
+
+# ---------- sources in the question's language ----------
+
+def test_passages_in_the_questions_language_come_first(site, ingested):
+    """Seen on SCE: "מתי נוסד SCE?" was answered from the French history page. Of passages with similar relevance,
+    the one in the question's language ranks first; the library hours are on a Hebrew page and an English one."""
+    from app.retrieval.retriever import Retriever, language_weight
+
+    assert language_weight("he", "he") == 1.0 and language_weight("en", "he") < 1.0
+    assert language_weight(None, "he") == 1.0 and language_weight("fr", None) == 1.0
+    query = "Library opening hours שעות הפתיחה של הספרייה"
+    with get_session() as s:
+        r = Retriever(s)
+        he = r.search(site.id, query, language="he").results
+        en = r.search(site.id, query, language="en").results
+    def place(rows, page):
+        return next(i for i, x in enumerate(rows) if x.chunk.url.endswith(page))
+
+    # a weight, not a filter: the much better Hebrew passage stays first; of the two similar ones, the passage
+    # in the question's language goes first
+    assert he[0].chunk.url.endswith("/students/library.html") and en[0].chunk.url.endswith("/students/library.html")
+    assert place(en, "/en/about.html") < place(he, "/en/about.html")
+    assert [x.chunk.language for x in he[1:3]] == ["he", "en"] and [x.chunk.language for x in en[1:3]] == ["en", "he"]

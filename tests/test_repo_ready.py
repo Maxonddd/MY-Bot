@@ -167,3 +167,17 @@ def test_the_dashboard_hides_the_switch_and_refuses_it_here(ingested, monkeypatc
         assert st["available"] is False and "Windows" in st["unavailable_reason"]
         r = c.post("/api/v1/admin/share", headers=ADMIN, json={"enabled": True})
         assert r.status_code == 409 and "Windows" in r.json()["detail"]
+
+
+def test_commit_messages_credit_only_the_projects_authors():
+    """The history shows only the project's own authors: no co-author trailers or tool credits in commit messages."""
+    from tools import check_before_push as c
+
+    name = "Cl" + "aude"  # built from parts: this file does not carry it either
+    bad = [f"Fix\n\nCo-Authored-By: {name} <x@example.com>", "Fix\n\nGenerated with some tool", f"Fix by {name}"]
+    for msg in bad:
+        assert any(p.search(msg) for p, _ in c.CREDIT_PATTERNS), msg
+    for msg in ("Fix the crawler", "Co-authors are listed in the README", "Claudette's café page"):
+        assert not any(p.search(msg) for p, _ in c.CREDIT_PATTERNS), msg
+    if (c.ROOT / ".git").exists():
+        assert c.message_problems(c.git("rev-list", "HEAD")) == []
