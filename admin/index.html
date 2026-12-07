@@ -831,6 +831,8 @@
   html[data-theme] .stepper li.done .dot { background: var(--done-wash); color: var(--done); border-color: transparent; font-size: 0; }
   html[data-theme] .stepper li.done .dot::after { content: "✓"; font-size: .9rem; }
   html[data-theme] .learn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .learn-ex { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; justify-items: start; }
+  .learn-ex .field { width: 100%; }
   html[data-theme] .learn-bar .sub { margin: 0; }
   html[data-theme] .learn-bar .grow { flex: 1; }
   html[data-theme] .learn-progress { margin-top: 14px; }
@@ -1335,10 +1337,12 @@
 
   var enrichTimer = null, scanTimer = null;
   // A live bar for a long run: how many are done, and about how long is left (from the pace so far).
-  function progress(done, total, started) {
+  function progress(done, total, started, eta) {
     if (!total) return "";
     var pct = Math.min(100, Math.round(100 * done / total)), left = "";
-    if (started && done > 0 && done < total) {
+    if (eta != null && done < total) {  // the server's estimate, from the pace of the last pages
+      left = eta < 90 ? " · עוד פחות מ-2 דקות" : " · עוד כ-" + n(Math.round(eta / 60)) + " דקות";
+    } else if (started && done > 0 && done < total) {
       var secs = (Date.now() / 1000 - started) / done * (total - done);
       left = secs < 90 ? " · עוד פחות מ-2 דקות" : " · עוד כ-" + n(Math.round(secs / 60)) + " דקות";
     } else if (done < total) left = " · מחשב זמן משוער...";
@@ -1705,6 +1709,9 @@
       Promise.all([api("/api/v1/admin/sites/" + sid + "/enrich"), api("/api/v1/admin/sites/" + sid + "/settings")]).then(function (res) {
         var st = res[0], cfg = res[1].settings, box = document.getElementById("aiBox"); if (!box) return;
         box.className = "";
+        // the page refreshes itself while learning: what was typed in "do not learn" and not saved stays
+        var lxOld = document.getElementById("lxText"), lxDraft = lxOld && lxOld.dataset.dirty ? lxOld.value : null,
+            lxFocus = lxOld && document.activeElement === lxOld;
         var running = st.state === "running";
         var line = running ? (STEP[st.step] || "לומד") +
             (st.waiting === "scan" ? ". ממתין: סריקה רצה עכשיו, הלימוד ימשיך כשהיא תסתיים." : st.waiting === "chat" ? ". ממתין: גולש שואל עכשיו, הלימוד ימשיך בעוד רגע." : "...")
@@ -1720,14 +1727,45 @@
         var chip = running ? '<span class="chip work">' + (st.waiting ? "ממתין לתורו" : "לומד עכשיו") + "</span>"
           : st.state === "error" ? '<span class="chip bad">תקלה</span>'
           : st.left ? '<span class="chip wait">נשארו ' + n(st.left) + " עמודים</span>" : '<span class="chip ok">כל העמודים נלמדו</span>';
+        if (st.excluded) chip += '<span class="chip" title="העמודים האלה נמצאים בחיפוש, רק לא נלמדים">' + n(st.excluded) + " עמודים לא נלמדים (לפי בחירתך)</span>";
         if (!running && st.nothing_to_learn) chip += '<span class="chip" title="גלריות, רשימות קישורים, או עמודים שהסריקה קראה מהם רק תפריטים">' +
           n(st.nothing_to_learn) + " עמודים בלי תוכן ללמוד</span>";
         box.innerHTML = '<div class="learn-bar">' + chip + (line ? '<span class="sub" role="status">' + esc(line) + "</span>" : "") +
           '<span class="grow"></span>' + sw("aiOn", "ללמוד לבד אחרי כל סריקה", cfg.ai_enrich !== false) + "</div>" +
-          (running && (st.step === "pages" || st.step === "report") ? '<div class="learn-progress">' + progress(st.done, st.total, st.step_started) + "</div>" : "") +
+          (running && (st.step === "pages" || st.step === "report") ? '<div class="learn-progress">' + progress(st.done, st.total, st.step_started, st.eta) +
+            (st.workers > 1 ? '<span class="muted"> · ' + n(st.workers) + " עמודים במקביל</span>" : "") + "</div>" : "") +
           '<div class="row actions">' + (running ? '<button class="btn-line" id="aiStop" type="button">עצירה</button>'
             : '<button class="btn-main" id="aiGo" type="button">' + (st.left ? "ללמוד את מה שנשאר" : "לעדכן את כרטיס הביקור ולבדוק") + '</button><button class="btn-ghost" id="aiFresh" type="button">ללמוד הכל מההתחלה</button><button class="btn-ghost" id="repGo" type="button">רק לבדוק ציון</button>') +
-          '<span class="sub">אפשר לעצור ולהמשיך. הבוט עונה גם בזמן הלימוד.</span></div>';
+          '<span class="sub">אפשר לעצור ולהמשיך. הבוט עונה גם בזמן הלימוד.</span></div>' +
+          // which pages are not learned: archives and protocols are offered, never skipped without a click
+          '<div class="learn-ex"><div class="field" style="max-width:520px"><label for="lxText">לא ללמוד עמודים שמתחילים ב...</label>' +
+          '<textarea id="lxText" rows="2" dir="ltr" placeholder="/archive/" aria-describedby="lxHelp">' + esc(lxDraft != null ? lxDraft : (cfg.learn_exclude || []).join("\n")) + "</textarea>" +
+          '<span id="lxHelp" class="muted" style="font-size:.85rem">נתיב אחד בכל שורה. העמודים האלה נשארים בחיפוש, רק בלי שאלות ומשפטי הקשר של ה-AI, וכך הלימוד מהיר יותר. העמודים החשובים נלמדים קודם בכל מקרה.</span></div>' +
+          '<button class="btn-line" id="lxSave" type="button">שמירה</button>' +
+          ((st.suggest || []).length ? '<div class="lx-suggest"><p class="muted" style="margin:10px 0 6px">אזורים באתר שנראים כמו ארכיון או מסמכים ארוכים:</p>' +
+            st.suggest.map(function (a, i) {
+              return '<div class="row" style="gap:10px;align-items:center;margin-bottom:6px"><bdi dir="ltr">' + esc(a.path) + '</bdi><span class="muted">' + n(a.pages) + " עמודים" +
+                (a.why === "long" ? ", ארוכים (" + n(Math.round(a.avg_passages)) + " קטעים בממוצע)" : ", נראה כמו ארכיון או פרוטוקולים") +
+                '</span><button class="btn-ghost js-lx" type="button" data-i="' + i + '">לא ללמוד</button></div>';
+            }).join("") + "</div>" : "") + "</div>";
+        var lxBox = document.getElementById("lxText");
+        if (lxDraft != null) lxBox.dataset.dirty = "1";
+        if (lxFocus) { lxBox.focus(); lxBox.setSelectionRange(lxBox.value.length, lxBox.value.length); }
+        lxBox.addEventListener("input", function () { lxBox.dataset.dirty = "1"; });
+        function saveLx(paths, done) {
+          api("/api/v1/admin/sites/" + sid + "/settings", { method: "PUT", body: JSON.stringify({ learn_exclude: paths }) })
+            .then(function () { delete lxBox.dataset.dirty; toast(done); aiRender(); }).catch(fail);
+        }
+        document.getElementById("lxSave").addEventListener("click", function () {
+          saveLx(lxBox.value.split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean), "נשמר. הלימוד ידלג על הנתיבים האלה");
+        });
+        box.querySelectorAll(".js-lx").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var a = st.suggest[+b.dataset.i], now = (cfg.learn_exclude || []).slice();
+            if (now.indexOf(a.path) < 0) now.push(a.path);
+            saveLx(now, a.path + " לא יילמד");
+          });
+        });
         document.getElementById("aiOn").addEventListener("change", function (e) {
           cfg.ai_enrich = e.target.checked;
           api("/api/v1/admin/sites/" + sid + "/settings", { method: "PUT", body: JSON.stringify(cfg) })
