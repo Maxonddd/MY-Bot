@@ -36,10 +36,10 @@ apt-get update && apt-get install -y git
 ssh-keygen -t ed25519 -N "" -f /root/.ssh/chatty_deploy -C "chatbot server"
 cat /root/.ssh/chatty_deploy.pub
 ```
-מעתיקים את השורה שהודפסה ל-GitHub: המאגר `chatty-ai`, אחר כך Settings, Deploy keys, Add deploy key. **לא** מסמנים "Allow write access". ואז:
+מעתיקים את השורה שהודפסה ל-GitHub: המאגר `MY-Bot`, אחר כך Settings, Deploy keys, Add deploy key. **לא** מסמנים "Allow write access". ואז:
 ```bash
 export GIT_SSH_COMMAND="ssh -i /root/.ssh/chatty_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-git clone -b product git@github.com:Maxonddd/chatty-ai.git /opt/chatbot
+git clone -b product git@github.com:Maxonddd/MY-Bot.git /opt/chatbot
 git -C /opt/chatbot config core.sshCommand "$GIT_SSH_COMMAND"
 ```
 
