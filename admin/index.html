@@ -2798,8 +2798,19 @@
   //    the chat is closed with its X, that step is taken back, once.
   var tryPushed = false;
   function tryPhone() { return !!(window.matchMedia && window.matchMedia("(max-width: 600px)").matches); }
+  // The chat in the frame can be resized: it tells us the size it needs ({scb:"size"}) and we grow the
+  // frame around it; it needs our window's size and the frame's side to keep inside the screen.
+  function tryView(fr) {
+    try { fr.contentWindow.postMessage({ scb: "view", w: window.innerWidth, h: window.innerHeight, anchor: "left" }, location.origin); } catch (e) {}
+  }
+  function trySize(fr, d) {
+    if (!fr.classList.contains("open") || !d.w || !d.h || tryPhone()) { fr.style.width = ""; fr.style.height = ""; return; }
+    fr.style.width = Math.min(window.innerWidth, Math.max(500, d.w + 100)) + "px";
+    fr.style.height = Math.min(window.innerHeight, d.h + 120) + "px";
+  }
   function setTryOpen(fr, open) {
     fr.classList.toggle("open", !!open);
+    if (open) tryView(fr); else { fr.style.width = ""; fr.style.height = ""; }
     if (open && tryPhone() && !tryPushed) {
       tryPushed = true;
       try { history.pushState({ scbChat: true }, "", location.href); } catch (e) { tryPushed = false; }
@@ -2825,10 +2836,13 @@
       fr.dataset.src = "";
       document.body.appendChild(fr);
       window.addEventListener("message", function (e) {
-        if (e.source === fr.contentWindow && e.data && e.data.scb === "toggle") setTryOpen(fr, !!e.data.open);
+        if (e.source !== fr.contentWindow || !e.data) return;
+        if (e.data.scb === "toggle") setTryOpen(fr, !!e.data.open);
+        if (e.data.scb === "size") trySize(fr, e.data);
       });
       // a page that (re)loads in the frame starts with the chat closed
       fr.addEventListener("load", function () { setTryOpen(fr, false); });
+      window.addEventListener("resize", function () { if (fr.classList.contains("open")) tryView(fr); });
       window.addEventListener("popstate", function () {
         if (history.state && history.state.scbChat) return;
         tryPushed = false;  // this Back took our step away

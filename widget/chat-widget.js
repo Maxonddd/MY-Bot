@@ -33,7 +33,7 @@
       fbthanks: "תודה, זה עוזר לנו להשתפר", menu: "תפריט נושאים", online: "מחובר/ת",
       liveNow: "שיחה עם נציג עכשיו", agentRole: "נציג/ת שירות", rateAgent: "איך היה השירות של {name}?", rateAgentThanks: "תודה! הדירוג נשמר עבור {name}.", liveEnd: "סיום שיחה עם הנציג", agent: "נציג/ה",
       noAgent: "אף נציג/ה לא פנוי/ה כרגע. אפשר להשאיר פרטים ונחזור אליך.", leaveDetails: "השארת פרטים",
-      you: "את/ה", more: "למידע נוסף", endShort: "סיום שיחה", liveEndAsk: "לסיים את השיחה?", closedNew: "פתיחת שיחה חדשה", related: "אולי יעניין אותך",
+      you: "את/ה", more: "למידע נוסף", endShort: "סיום שיחה", liveEndAsk: "לסיים את השיחה?", closedNew: "פתיחת שיחה חדשה", related: "אולי יעניין אותך", resize: "גררו כדי לשנות את הגודל. לחיצה כפולה מחזירה לגודל הרגיל",
       heroTitle: "היי, איך אפשר לעזור?", heroLine: "שאלו אותי כל דבר על האתר, ואם צריך אעביר לנציג אנושי.",
       gateText: "כדי להתחיל, הקלידו בבקשה מספר תעודת זהות.", gateId: "מספר תעודת זהות", gateName: "שם (לא חובה)",
       gateGo: "המשך", gateBad: "מספר תעודת הזהות לא תקין. בדקו את הספרות ונסו שוב.",
@@ -49,7 +49,7 @@
       fbthanks: "Thanks, this helps us improve", menu: "Topics menu", online: "Online",
       liveNow: "Chat with an agent now", agentRole: "Service agent", rateAgent: "How was {name}'s service?", rateAgentThanks: "Thank you! Your rating for {name} was saved.", liveEnd: "End chat with the agent", agent: "Agent",
       noAgent: "No agent is free right now. Leave your details and we'll get back to you.", leaveDetails: "Leave details",
-      you: "You", more: "More information", endShort: "End chat", liveEndAsk: "End this chat?", closedNew: "Start a new chat", related: "You may also want to know",
+      you: "You", more: "More information", endShort: "End chat", liveEndAsk: "End this chat?", closedNew: "Start a new chat", related: "You may also want to know", resize: "Drag to resize. Double-click to reset the size",
       heroTitle: "Hi there, how can we help?", heroLine: "Ask me anything about this site. I can also pass you to a person.",
       gateText: "To start, please type your ID number.", gateId: "ID number", gateName: "Name (optional)",
       gateGo: "Continue", gateBad: "That ID number is not valid. Check the digits and try again.",
@@ -333,6 +333,21 @@
     "-webkit-text-stroke:1px #C9CED6;transition:color .15s ease,-webkit-text-stroke-color .15s ease,transform .15s ease}",
     ".rate button.on{color:#f5b301;-webkit-text-stroke-color:#e0a100}",
     ".rate button:hover,.rate button:focus-visible{transform:scale(1.12)}",
+    /* Resizing the open chat on a computer: the top edge, the inner side edge (toward the middle of the
+       screen) and the corner between them. Shown only while the chat is wide enough to resize (.rz-on). */
+    ".rz{position:absolute;z-index:3;touch-action:none;display:none}",
+    ".panel.rz-on .rz{display:block}",
+    ".rz-top{top:0;left:18px;right:18px;height:7px;cursor:ns-resize}",
+    ".rz-side{top:18px;bottom:0;width:7px;cursor:ew-resize}",
+    ".rz-corner{top:0;width:20px;height:20px}",
+    ".panel.in-left .rz-side,.panel.in-left .rz-corner{left:0}.panel.in-right .rz-side,.panel.in-right .rz-corner{right:0}",
+    ".panel.in-left .rz-corner{cursor:nwse-resize}.panel.in-right .rz-corner{cursor:nesw-resize}",
+    /* two short diagonal lines just inside the rounded corner */
+    ".rz-corner::before{content:'';position:absolute;top:5px;width:14px;height:14px;opacity:.5;transition:opacity .15s ease}",
+    ".panel.in-left .rz-corner::before{left:5px;background:linear-gradient(135deg,transparent 0 33%,#fff 33% 41%,transparent 41% 58%,#fff 58% 66%,transparent 66%)}",
+    ".panel.in-right .rz-corner::before{right:5px;background:linear-gradient(225deg,transparent 0 33%,#fff 33% 41%,transparent 41% 58%,#fff 58% 66%,transparent 66%)}",
+    ".rz-corner:hover::before,.panel.rzing .rz-corner::before{opacity:.95}",
+    ".panel.rzing{user-select:none;-webkit-user-select:none}",
     "@media (max-width:480px){.panel{bottom:0;right:0;left:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0;transform:translateY(40px);transform-origin:bottom center}.launcher.hide-m{display:none}.teaser{bottom:90px}" +
       /* 16px or more: iPhone does not zoom the page in when the visitor taps the text box */
       ".foot textarea,form.hf input,form.hf textarea,.fb .why input{font-size:16px}}",
@@ -413,6 +428,7 @@
     });
     sendBtn.disabled = true;
     panel.appendChild(head); panel.appendChild(msgs); panel.appendChild(chips); panel.appendChild(foot);
+    addResizeHandles();
     root.appendChild(panel); root.appendChild(launcher);
 
     launcher.addEventListener("click", function () { unlockAudio(); toggle(!state.open); });
@@ -503,13 +519,107 @@
     setTimeout(function () { if (tz.parentNode) tz.parentNode.removeChild(tz); }, 220);
   }
 
+  // ---------- resizing the open chat (computer) ----------
+  // Like a window: drag the top edge, the inner side edge or the corner between them. The size is kept for
+  // this site (localStorage) and a double-click on the corner brings back the normal size. Never smaller
+  // than 300x380 (the text box and the X stay visible) and never past 800px / 90% of the width or 85% of
+  // the height of the screen. On a phone (640px or less) the chat fills the screen and has no handles.
+  // In the dashboard's test frame the dashboard tells us its window size and side (hostView), and we tell
+  // it the size we need, so the frame grows with the chat.
+  var SIZE_KEY = "scb-size:" + SITE_KEY, MIN_W = 300, MIN_H = 380, hostView = null;
+  function viewSize() { return hostView || { w: window.innerWidth, h: window.innerHeight }; }
+  function narrow() {
+    if (FRAMED) return !hostView || hostView.w <= 640;
+    return !!(window.matchMedia && window.matchMedia("(max-width:640px)").matches);
+  }
+  function sizeLimits() {
+    var v = viewSize();
+    return {
+      minW: MIN_W, minH: MIN_H,
+      maxW: Math.max(MIN_W, Math.min(800, Math.floor(v.w * 0.9), v.w - 34)),
+      maxH: Math.max(MIN_H, Math.min(Math.floor(v.h * 0.85), v.h - 116))
+    };
+  }
+  function clampSize(w, h) {
+    var l = sizeLimits();
+    return { w: Math.round(Math.min(l.maxW, Math.max(l.minW, w))), h: Math.round(Math.min(l.maxH, Math.max(l.minH, h))) };
+  }
+  function savedSize() {
+    try {
+      var s = JSON.parse(localStorage.getItem(SIZE_KEY) || "null");
+      return s && s.w > 0 && s.h > 0 ? s : null;
+    } catch (e) { return null; }
+  }
+  // the side of the chat that faces the middle of the screen
+  function innerSide() {
+    if (FRAMED && hostView && hostView.anchor) return hostView.anchor === "left" ? "right" : "left";
+    return panel.classList.contains("left") ? "right" : "left";
+  }
+  function tellFrameSize(c) {
+    if (!FRAMED || !state.open) return;
+    try { window.parent.postMessage({ scb: "size", w: c ? c.w : null, h: c ? c.h : null }, "*"); } catch (e) {}
+  }
+  function applySize() {
+    if (!panel) return;
+    var inner = innerSide();
+    panel.classList.toggle("in-left", inner === "left");
+    panel.classList.toggle("in-right", inner === "right");
+    panel.classList.toggle("rz-on", !narrow());
+    var s = narrow() ? null : savedSize();
+    if (!s) { panel.style.width = ""; panel.style.height = ""; tellFrameSize(null); return; }
+    var c = clampSize(s.w, s.h);
+    panel.style.width = c.w + "px"; panel.style.height = c.h + "px";
+    tellFrameSize(c);
+  }
+  function resetSize() {
+    try { localStorage.removeItem(SIZE_KEY); } catch (e) {}
+    applySize();
+  }
+  function startResize(e, kind) {
+    if (e.button) return;  // only the main button
+    e.preventDefault();
+    var handle = e.currentTarget, r = panel.getBoundingClientRect();
+    // screen coordinates: in the dashboard's frame the frame itself grows while we drag
+    var sx = e.screenX, sy = e.screenY, w0 = r.width, h0 = r.height, toRight = innerSide() === "right", last = null;
+    try { handle.setPointerCapture(e.pointerId); } catch (x) {}
+    panel.classList.add("rzing");
+    function move(ev) {
+      var w = w0, h = h0;
+      if (kind !== "top") w = w0 + (toRight ? ev.screenX - sx : sx - ev.screenX);
+      if (kind !== "side") h = h0 + (sy - ev.screenY);
+      last = clampSize(w, h);
+      panel.style.width = last.w + "px"; panel.style.height = last.h + "px";
+      tellFrameSize(last);
+    }
+    function up() {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      panel.classList.remove("rzing");
+      if (last) { try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch (x) {} }
+    }
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+  function addResizeHandles() {
+    ["top", "side", "corner"].forEach(function (kind) {
+      var h = el("div", { "class": "rz rz-" + kind, "aria-hidden": "true", title: t("resize") });
+      h.addEventListener("pointerdown", function (e) { startResize(e, kind); });
+      if (kind === "corner") h.addEventListener("dblclick", resetSize);
+      panel.appendChild(h);
+    });
+    applySize();
+  }
+  window.addEventListener("resize", function () { if (state.open) applySize(); });
+
   // Phone: when the keyboard opens, the browser shrinks the visible area but not the page. The chat is
   // fitted to the visible area, so its header stays on screen and the page does not jump.
   function fitToScreen() {
     if (!panel) return;
     var vv = window.visualViewport, phone = window.matchMedia && window.matchMedia("(max-width:480px)").matches;
     if (!vv || !phone || !state.open) {
-      panel.style.height = ""; panel.style.top = ""; panel.style.bottom = ""; return;
+      panel.style.top = ""; panel.style.bottom = ""; applySize(); return;
     }
     panel.style.height = vv.height + "px";
     panel.style.top = vv.offsetTop + "px";
@@ -519,7 +629,12 @@
   // when this page goes away, so its frame never stays full screen over the page.
   if (FRAMED) {
     window.addEventListener("message", function (e) {
-      if (e.source === window.parent && e.data && e.data.scb === "close" && state.open) toggle(false);
+      if (e.source !== window.parent || !e.data) return;
+      if (e.data.scb === "close" && state.open) toggle(false);
+      if (e.data.scb === "view" && e.data.w > 0 && e.data.h > 0) {
+        hostView = { w: e.data.w, h: e.data.h, anchor: e.data.anchor === "right" ? "right" : "left" };
+        if (state.open) applySize();
+      }
     });
     window.addEventListener("pagehide", function () {
       try { window.parent.postMessage({ scb: "toggle", open: false }, "*"); } catch (e) {}
