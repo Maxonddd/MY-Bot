@@ -178,9 +178,13 @@ def test_rude_words_never_echoed():
 def test_rude_message_gets_calm_reply(site, ingested):
     with get_session() as s:
         svc = ChatService(s, site)
-        ev = asyncio.run(_collect(svc, "אמא שך עליי יא בן זונה"))
+        ev = asyncio.run(_collect(svc, "אמא שך עליי יא אידיוט"))
+        strong = asyncio.run(_collect(svc, "אמא שך עליי יא בן זונה"))
     final = [e for e in ev if e["type"] == "final"][-1]
-    assert final["kind"] == "smalltalk" and "זונה" not in final["text"]
+    assert final["kind"] == "smalltalk" and "אידיוט" not in final["text"]
+    # a strong swear word is stopped before anything else (tests/test_offensive.py)
+    final = [e for e in strong if e["type"] == "final"][-1]
+    assert final["kind"] == "blocked" and "זונה" not in final["text"]
 
 
 async def _collect(svc, q):

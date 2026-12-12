@@ -28,6 +28,7 @@ from app.db.models import Chunk, Conversation, Message, Page
 from app.handoff.router import route
 from app.handoff.tickets import ContactDetails, create_ticket
 from app.handoff.triggers import is_explicit_request, is_frustrated
+from app.nlp.offensive import is_offensive
 from app.knowledge.embeddings import Embedder, get_embedder
 from app.llm.prompts import LANGUAGE_NAMES, NO_ANSWER, GenerationRequest, Passage, msg
 from app.llm.providers import LLMProvider, get_llm
@@ -525,6 +526,14 @@ class ChatService:
             # 0. a person is handling this conversation: the bot stays quiet
             if live.is_live(conv):
                 yield {"type": "live_ack"}
+                return
+            # 0b. slurs, hate speech or strong swear words: one calm fixed reply, before the search, the AI model
+            # and any hand-over. It never repeats the visitor's words and shows no sources.
+            if is_offensive(text):
+                reply = msg("offensive", lang)
+                m = self._add(conv, "assistant", reply, kind="blocked")
+                yield {"type": "final", "kind": "blocked", "text": reply, "sources": [], "message_id": m.id,
+                       "handoff_offer": False}
                 return
             # 1. hand-over state machine
             if conv.handoff_state == "clarify":
