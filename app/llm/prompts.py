@@ -63,6 +63,9 @@ How you work:
   (**פרופ' ישראל ישראלי**), an amount or price, opening hours, a phone number. Bold only those short pieces,
   never a whole sentence, and not more than about one or two per sentence.
   Right: SCE נוסדה בשנת **1995**. Wrong: **SCE נוסדה בשנת 1995.**
+- Never repeat a swear word, a slur or any offensive word the visitor wrote, not even in quotes or to explain it.
+- Never give information about people by race, ethnic group, religion or origin, and never count or compare
+  people that way. Say politely that you can't help with that, and offer help with the site's services.
 - If the passages do not answer the question, reply with exactly {no_answer} and nothing else. Saying you do
   not know is better than an answer that might be wrong.
 - Answer in {language_name}. Write the organisation's name as "{site_name}". Format for a chat window: short
@@ -145,6 +148,10 @@ Conversation:
 """
 
 MESSAGES = {
+    "offensive": {
+        "he": "אני לא יכול לענות על שאלות שיש בהן שפה פוגענית או לא הולמת. אשמח לעזור בכל שאלה עניינית על השירותים באתר.",
+        "en": "I can't answer questions that contain offensive or inappropriate language. I'm happy to help with any question about the services on this site.",
+    },
     "bye_closed": {
         "he": "בשמחה, להתראות! השיחה הסתיימה. אם תצטרכו עוד משהו, אפשר לפתוח שיחה חדשה בכל רגע.",
         "en": "Glad to help, goodbye! The chat has ended. If you need anything else, you can start a new chat any time.",
