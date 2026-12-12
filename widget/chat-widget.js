@@ -346,8 +346,10 @@
     ".rz-corner::before{content:'';position:absolute;top:5px;width:14px;height:14px;opacity:.5;transition:opacity .15s ease}",
     ".panel.in-left .rz-corner::before{left:5px;background:linear-gradient(135deg,transparent 0 33%,#fff 33% 41%,transparent 41% 58%,#fff 58% 66%,transparent 66%)}",
     ".panel.in-right .rz-corner::before{right:5px;background:linear-gradient(225deg,transparent 0 33%,#fff 33% 41%,transparent 41% 58%,#fff 58% 66%,transparent 66%)}",
-    ".rz-corner:hover::before,.panel.rzing .rz-corner::before{opacity:.95}",
-    ".panel.rzing{user-select:none;-webkit-user-select:none}",
+    ".rz-corner:hover::before,.panel.is-resizing .rz-corner::before{opacity:.95}",
+    /* while dragging: no transition anywhere in the chat (each frame shows the size at once) and no text
+       selection. Animations are left alone: switching the opening animation off and on would replay it. */
+    ".panel.is-resizing,.panel.is-resizing *{transition:none!important;user-select:none!important;-webkit-user-select:none!important}",
     "@media (max-width:480px){.panel{bottom:0;right:0;left:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0;transform:translateY(40px);transform-origin:bottom center}.launcher.hide-m{display:none}.teaser{bottom:90px}" +
       /* 16px or more: iPhone does not zoom the page in when the visitor taps the text box */
       ".foot textarea,form.hf input,form.hf textarea,.fb .why input{font-size:16px}}",
@@ -526,7 +528,10 @@
   // the height of the screen. On a phone (640px or less) the chat fills the screen and has no handles.
   // In the dashboard's test frame the dashboard tells us its window size and side (hostView), and we tell
   // it the size we need, so the frame grows with the chat.
-  var SIZE_KEY = "scb-size:" + SITE_KEY, MIN_W = 300, MIN_H = 380, hostView = null;
+  var SIZE_KEY = "scb-size:" + SITE_KEY, MIN_W = 300, MIN_H = 380, hostView = null, resizing = false;
+  // In the dashboard's frame the frame is (chat + FRAME_W) wide and (chat + FRAME_H) high, and the chat keeps
+  // its place from the frame's anchored side, so the frame growing a moment later never moves the chat.
+  var FRAME_W = 100, FRAME_H = 120, FRAME_GAP = FRAME_W - 22;
   function viewSize() { return hostView || { w: window.innerWidth, h: window.innerHeight }; }
   function narrow() {
     if (FRAMED) return !hostView || hostView.w <= 640;
@@ -559,48 +564,89 @@
     if (!FRAMED || !state.open) return;
     try { window.parent.postMessage({ scb: "size", w: c ? c.w : null, h: c ? c.h : null }, "*"); } catch (e) {}
   }
+  function framedAnchor() { return FRAMED && hostView && !narrow() ? hostView.anchor : ""; }
   function applySize() {
-    if (!panel) return;
-    var inner = innerSide();
+    if (!panel || resizing) return;  // while dragging, the drag owns the size
+    var inner = innerSide(), anchor = framedAnchor();
+    panel.style.left = anchor === "left" ? FRAME_GAP + "px" : "";
+    panel.style.right = anchor === "left" ? "auto" : anchor === "right" ? FRAME_GAP + "px" : "";
+    if (anchor === "right") panel.style.left = "auto";
     panel.classList.toggle("in-left", inner === "left");
     panel.classList.toggle("in-right", inner === "right");
     panel.classList.toggle("rz-on", !narrow());
     var s = narrow() ? null : savedSize();
-    if (!s) { panel.style.width = ""; panel.style.height = ""; tellFrameSize(null); return; }
+    if (!s) { setPanelSize(null); tellFrameSize(null); return; }
     var c = clampSize(s.w, s.h);
-    panel.style.width = c.w + "px"; panel.style.height = c.h + "px";
+    setPanelSize(c);
     tellFrameSize(c);
+  }
+  function setPanelSize(c) {
+    panel.style.width = c ? c.w + "px" : "";
+    panel.style.height = c ? c.h + "px" : "";
+    // in the frame our own 100vw/100vh lag behind the frame for a moment: the limits are ours (clampSize)
+    var free = c && FRAMED ? "none" : "";
+    panel.style.maxWidth = free; panel.style.maxHeight = free;
   }
   function resetSize() {
     try { localStorage.removeItem(SIZE_KEY); } catch (e) {}
     applySize();
   }
+  // No text gets selected while dragging (the selection is not cleared by script: in Chrome that left the
+  // handle out of the next click's hit test).
+  function noSelect(e) { if (resizing) e.preventDefault(); }
+  document.addEventListener("selectstart", noSelect, true);
+  var endDrag = null;  // ends the drag in progress (also when the button is let go outside the window)
+  window.addEventListener("pointerup", function () { if (endDrag) endDrag(); }, true);
+  window.addEventListener("blur", function () { if (endDrag) endDrag(); });
   function startResize(e, kind) {
     if (e.button) return;  // only the main button
+    if (endDrag) endDrag();
     e.preventDefault();
-    var handle = e.currentTarget, r = panel.getBoundingClientRect();
-    // screen coordinates: in the dashboard's frame the frame itself grows while we drag
-    var sx = e.screenX, sy = e.screenY, w0 = r.width, h0 = r.height, toRight = innerSide() === "right", last = null;
+    var handle = e.currentTarget, r = panel.getBoundingClientRect(), de = document.documentElement;
+    // Screen coordinates: in the dashboard's frame the frame itself grows while we drag. The size is worked
+    // out from where the drag started, never from the size a moment ago, and written once per drawn frame.
+    var sx = e.screenX, sy = e.screenY, w0 = r.width, h0 = r.height, toRight = innerSide() === "right";
+    var last = null, want = null, frame = 0;
+    var oldSelect = de.style.userSelect, oldWebkit = de.style.webkitUserSelect, oldCursor = de.style.cursor;
+    resizing = true;
     try { handle.setPointerCapture(e.pointerId); } catch (x) {}
-    panel.classList.add("rzing");
+    panel.classList.add("is-resizing");
+    // the host page too: no selection behind the chat, and the resize cursor wherever the pointer goes
+    de.style.userSelect = "none"; de.style.webkitUserSelect = "none";
+    de.style.cursor = getComputedStyle(handle).cursor;
+    function draw() {
+      frame = 0;
+      if (!want || (last && want.w === last.w && want.h === last.h)) return;
+      last = want;
+      setPanelSize(last);
+      tellFrameSize(last);
+    }
     function move(ev) {
       var w = w0, h = h0;
       if (kind !== "top") w = w0 + (toRight ? ev.screenX - sx : sx - ev.screenX);
       if (kind !== "side") h = h0 + (sy - ev.screenY);
-      last = clampSize(w, h);
-      panel.style.width = last.w + "px"; panel.style.height = last.h + "px";
-      tellFrameSize(last);
+      want = clampSize(w, h);
+      if (!frame) frame = requestAnimationFrame(draw);
     }
     function up() {
+      if (endDrag !== up) return;  // already ended
+      endDrag = null;
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
-      panel.classList.remove("rzing");
+      handle.removeEventListener("lostpointercapture", up);
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      draw();  // the last position, if it was not drawn yet
+      panel.classList.remove("is-resizing");
+      de.style.userSelect = oldSelect; de.style.webkitUserSelect = oldWebkit; de.style.cursor = oldCursor;
       if (last) { try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch (x) {} }
+      resizing = false;
     }
+    endDrag = up;
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
+    handle.addEventListener("lostpointercapture", up);
   }
   function addResizeHandles() {
     ["top", "side", "corner"].forEach(function (kind) {

@@ -158,3 +158,102 @@ def test_in_the_dashboard_the_frame_grows_with_the_chat(server):  # noqa: F811
         assert fw <= 120 and fh <= 120
         assert not errors, errors
         browser.close()
+
+
+def _login_dashboard(page, base):
+    page.goto(base + "/admin/#tickets")
+    page.fill("input[type=password]", TOKEN)
+    page.keyboard.press("Enter")
+    try:
+        page.locator("#wnOk").click(timeout=2500)
+    except Exception:
+        pass
+    page.wait_for_function("() => { const f = document.getElementById('botTry'); return f && !f.hidden && f.dataset.src; }")
+
+
+REC = """() => { const p = document.getElementById('smart-chatbot-root').shadowRoot.querySelector('.panel');
+    window.__boxes = []; window.__rec = true;
+    (function tick() { if (!window.__rec) return; const r = p.getBoundingClientRect();
+      const o = window.frameElement ? window.frameElement.getBoundingClientRect() : {x: 0, y: 0};  // on screen
+      window.__boxes.push({x: r.x + o.x, y: r.y + o.y, width: r.width, height: r.height}); requestAnimationFrame(tick); })(); }"""
+
+
+def _steady_drag(page, handle, dx, dy, ctx=None, steps=24):
+    """Drags in small steps while the page itself records the chat's box on every frame it draws."""
+    ctx = ctx or page
+    ctx.evaluate(REC)
+    b = handle.bounding_box()
+    x, y = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for i in range(1, steps + 1):
+        page.mouse.move(x + dx * i / steps, y + dy * i / steps)
+        page.wait_for_timeout(16)
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    boxes = ctx.evaluate("() => { window.__rec = false; return window.__boxes; }")
+    assert len(boxes) > steps / 2
+    return boxes
+
+
+def _assert_steady(boxes, grow_w, grow_h, fixed_edge):
+    ws = [round(b["width"]) for b in boxes]
+    hs = [round(b["height"]) for b in boxes]
+    # never back and forth: every frame is at least as big as the one before (or as small, when shrinking)
+    for a, b in zip(ws, ws[1:]):
+        assert (b >= a) if grow_w else (b <= a), ws
+    for a, b in zip(hs, hs[1:]):
+        assert (b >= a) if grow_h else (b <= a), hs
+    # the edge away from the handle stays where it was
+    edges = [round(b["x"] if fixed_edge == "left" else b["x"] + b["width"]) for b in boxes]
+    assert max(edges) - min(edges) <= 1, edges
+    bottoms = [round(b["y"] + b["height"]) for b in boxes]
+    assert max(bottoms) - min(bottoms) <= 1, bottoms
+
+
+def _selected_text(page, frame=None):
+    js = """() => { const r = document.getElementById('smart-chatbot-root');
+        const a = (window.getSelection() || '').toString();
+        const b = r && r.shadowRoot && r.shadowRoot.getSelection ? (r.shadowRoot.getSelection() || '').toString() : '';
+        return a + b; }"""
+    return (frame or page).evaluate(js)
+
+
+def test_no_jumping_or_text_selection_while_dragging_on_a_page(desktop):
+    page, base, errors = desktop
+    root = _open(page, base)
+    panel = root.locator(".panel")
+    boxes = _steady_drag(page, root.locator(".rz-corner"), -240, -90)
+    _assert_steady(boxes, True, True, "right")
+    assert _box(panel) == (640, 750)
+    assert _selected_text(page) == ""
+    boxes = _steady_drag(page, root.locator(".rz-corner"), 200, 150)  # and smaller again
+    _assert_steady(boxes, False, False, "right")
+    assert _selected_text(page) == ""
+    assert not errors, errors
+
+
+def test_no_jumping_while_dragging_in_the_dashboard(server):  # noqa: F811
+    with playwright.sync_playwright() as pw:
+        browser = _browser(pw)
+        page = browser.new_page(viewport={"width": 1400, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        _login_dashboard(page, server)
+        frame = page.frame_locator("#botTry")
+        frame.locator("button.launcher").click()
+        frame.locator(".panel.rz-on").wait_for(timeout=5000)
+        page.wait_for_timeout(400)
+        panel = frame.locator(".panel")
+        f = next(fr for fr in page.frames if "embed.html" in fr.url)
+        boxes = _steady_drag(page, frame.locator(".rz-corner"), 260, -100, ctx=f)
+        _assert_steady(boxes, True, True, "left")
+        assert _box(panel) == (660, 760)
+        boxes = _steady_drag(page, frame.locator(".rz-corner"), -200, 120, ctx=f)
+        _assert_steady(boxes, False, False, "left")
+        assert _box(panel) == (460, 640)
+        fw, fh = _box(page.locator("#botTry"))
+        assert (fw, fh) == (560, 760)  # the frame fits the chat exactly
+        assert _selected_text(page, f) == "" and _selected_text(page) == ""
+        assert not errors, errors
+        browser.close()
