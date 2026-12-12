@@ -395,24 +395,6 @@
   dialog p { margin: 0 0 20px; color: var(--soft); }
   dialog .row { justify-content: flex-end; }
   /* "what's new" */
-  dialog.wn { width: min(600px, calc(100% - 32px)); }
-  .wn-body { max-height: min(62vh, 560px); overflow-y: auto; margin: 0 0 16px; padding-inline-end: 4px; }
-  .wn-entry + .wn-entry { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
-  .wn-entry h3 { margin: 0 0 2px; font-size: 1.05rem; }
-  .wn-entry .wn-when { color: var(--soft); font-size: .85rem; margin: 0 0 10px; }
-  .wn-entry ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .wn-entry li { display: flex; gap: .6rem; align-items: baseline; line-height: 1.55; }
-  .wn-tag { flex: none; font-size: .75rem; font-weight: 600; padding: .05rem .5rem; border-radius: 999px; }
-  .wn-tag.new { background: rgba(34,197,94,.16); color: #16a34a; }
-  .wn-tag.improved { background: rgba(99,102,241,.16); color: #6366f1; }
-  .wn-tag.fix { background: rgba(234,179,8,.18); color: #b45309; }
-  .wn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger, #ef4444); margin-inline-start: .45rem; vertical-align: middle; }
-  .wn-dot[hidden] { display: none; }
-  .app-ver { margin: 0; color: var(--soft); font-size: .8rem; }
-  /* which code this server runs: the core (the academic version) or the product edition */
-  .edition { margin-inline-start: auto; font-size: .72rem; font-weight: 600; line-height: 1; padding: .3rem .5rem;
-             border-radius: 999px; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
-  .edition.product { color: var(--brand); border-color: var(--brand); }
   /* two-step sign-in */
   .mfa-must { margin: 0 0 16px; }
   .pf-pass { display: grid; gap: 12px; max-width: 420px; }
@@ -967,7 +949,6 @@
     <div class="brandmark">
       <svg width="28" height="28" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="var(--brand)"/><path d="M9 11.5h16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9l-5 4v-4H9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" fill="#fff"/></svg>
       <span class="bm-name">ממשק נציגים</span>
-      <span class="edition" id="edition" hidden></span>
     </div>
     <div class="botpick"><label for="curBot">הבוט הפתוח</label><select id="curBot"></select></div>
     <nav aria-label="ניווט ראשי">
@@ -997,22 +978,15 @@
         <li><a href="/demo/" target="_blank" rel="noopener">אתר ההדגמה עם הבוט</a></li>
         <li><a href="/demo/try.html" target="_blank" rel="noopener">ניסוי בוט של אתר מחובר</a></li>
         <li><a href="/docs" target="_blank" rel="noopener">תיעוד ה-API</a></li>
-        <li><a href="#" id="wnLink">מה חדש במערכת<span class="wn-dot" id="wnDot" hidden aria-label="יש עדכון שלא נקרא"></span></a></li>
       </ul>
     </div>
     <div class="sharebox" id="shareBox" data-roles="admin" hidden></div>
-    <div class="bottom"><p class="whoami" id="whoami"></p><p class="app-ver" id="appVer"></p><button class="btn-line" id="logout" type="button">יציאה</button>
+    <div class="bottom"><p class="whoami" id="whoami"></p><button class="btn-line" id="logout" type="button">יציאה</button>
       <button class="theme-btn" id="themeBtn" type="button"></button></div>
   </aside>
   <main class="main" id="main" tabindex="-1"></main>
 </div>
 
-<dialog id="wnDialog" class="wn" aria-labelledby="wnTitle">
-  <h2 id="wnTitle">מה חדש במערכת</h2>
-  <div class="wn-body" id="wnBody" tabindex="0"></div>
-  <div class="row"><button class="btn-line" type="button" id="wnAll" hidden>לכל העדכונים</button>
-    <button class="btn-main" type="button" id="wnOk">הבנתי, סגור</button></div>
-</dialog>
 <dialog id="confirm" aria-labelledby="cTitle" aria-describedby="cText">
   <h2 id="cTitle"></h2>
   <p id="cText"></p>
@@ -1092,72 +1066,6 @@
       document.getElementById("cCancel").focus();
     });
   }
-  // ---------- "what's new" (app/changelog.json) ----------
-  // Opens by itself once per new version, with only what came since the user's last visit (never seen anything:
-  // only the newest entry). Any way of closing counts as read. The side menu link shows the whole history.
-  var wn = null;
-  function vkey(v) { return String(v || "").split(".").map(function (x) { return parseInt(x, 10) || 0; }); }
-  function newer(a, b) {  // is version a newer than b?
-    var x = vkey(a), y = vkey(b);
-    for (var i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
-    return false;
-  }
-  function wnSeen() {
-    if (wn.account) return wn.seen;
-    try { return localStorage.getItem("seenChangelog"); } catch (e) { return null; }
-  }
-  function wnUnseen() {
-    var seen = wnSeen();
-    if (!wn.entries.length) return [];
-    if (!seen) return wn.entries.slice(0, 1);
-    return wn.entries.filter(function (e) { return newer(e.version, seen); });
-  }
-  function wnDate(d) { var p = String(d || "").split("-"); return p.length === 3 ? +p[2] + "." + +p[1] + "." + p[0] : d; }
-  var WN_TAG = { "new": "חדש", improved: "שיפור", fix: "תיקון" };
-  function wnShow(rows, popup) {
-    var d = document.getElementById("wnDialog");
-    document.getElementById("wnTitle").textContent = popup ? "מה חדש מאז הביקור הקודם" : "מה חדש במערכת";
-    document.getElementById("wnBody").innerHTML = rows.length ? rows.map(function (e) {
-      return '<section class="wn-entry"><h3>' + esc(e.title) + '</h3><p class="wn-when"><bdi>' + esc(wnDate(e.date)) + "</bdi> · גרסה <bdi>" + esc(e.version) + "</bdi></p><ul>" +
-        e.items.map(function (i) { return '<li><span class="wn-tag ' + esc(i.tag) + '">' + esc(WN_TAG[i.tag] || i.tag) + "</span><span>" + esc(i.text) + "</span></li>"; }).join("") +
-        "</ul></section>";
-    }).join("") : '<p class="muted">עוד אין עדכונים.</p>';
-    var all = document.getElementById("wnAll");
-    all.hidden = !popup || rows.length >= wn.entries.length;
-    all.onclick = function () { wnShow(wn.entries, false); };
-    if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
-    document.getElementById("wnBody").scrollTop = 0;
-    document.getElementById("wnOk").focus();
-  }
-  function wnRead() {
-    if (!wn) return;
-    try { localStorage.setItem("seenChangelog", wn.version); } catch (e) {}
-    if (wn.account) wn.seen = wn.version;
-    document.getElementById("wnDot").hidden = true;
-    api("/api/v1/admin/changelog/seen", { method: "POST", body: JSON.stringify({ version: wn.version }) }).catch(function () {});
-  }
-  (function () {
-    var d = document.getElementById("wnDialog");
-    document.getElementById("wnOk").addEventListener("click", function () { d.close(); });
-    d.addEventListener("close", wnRead);  // the button, Esc, or anything else that closes it
-    document.getElementById("wnLink").addEventListener("click", function (e) {
-      e.preventDefault();
-      if (wn) wnShow(wn.entries, false); else whatsNew(true);
-    });
-  })();
-  function whatsNew(openAll) {
-    return api("/api/v1/admin/changelog").then(function (r) {
-      wn = r;
-      var ed = r.edition === "product" ? "Product" : "ליבה", edEl = document.getElementById("edition");
-      document.getElementById("appVer").textContent = "גרסה " + r.version + " · " + ed;
-      edEl.textContent = ed; edEl.className = "edition " + (r.edition || "core"); edEl.hidden = false;
-      edEl.title = r.edition === "product" ? "הגרסה המסחרית (ענף product)" : "הליבה, הגרסה האקדמית (ענף main)";
-      var unseen = wnUnseen();
-      document.getElementById("wnDot").hidden = !unseen.length;
-      if (openAll === true) wnShow(wn.entries, false);
-      else if (unseen.length) wnShow(unseen, true);
-    }).catch(function () {});
-  }
   function copy(text, label) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
       function () { toast(label + " הועתק"); },
@@ -1186,7 +1094,7 @@
     document.getElementById("shell").hidden = !loggedIn;
     if (loggedIn) {
       api("/api/v1/admin/me").then(function (m) { me = m; applyRole(); }).catch(function () {})
-        .then(loadBots).catch(function () {}).then(route).then(function () { whatsNew(); });
+        .then(loadBots).catch(function () {}).then(route);
       startBeat();
     } else document.getElementById("username").focus();
   }

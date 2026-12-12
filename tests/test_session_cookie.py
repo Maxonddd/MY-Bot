@@ -61,7 +61,8 @@ def test_over_https_the_cookie_is_secure_and_bound_to_the_host(account):
 def test_changes_with_the_cookie_need_the_csrf_header_and_this_site(account):
     c = browser()
     sign_in(c)
-    seen = lambda **h: c.post("/api/v1/admin/changelog/seen", json={"version": "2026.12.01"}, headers=h).status_code
+    beat = {"name": "cookie-user", "available": True}  # a small change any signed-in user may make
+    seen = lambda **h: c.post("/api/v1/admin/agents/heartbeat", json=beat, headers=h).status_code
     assert c.get("/api/v1/admin/me").status_code == 200  # reading needs nothing more
     assert seen() == 403  # a form or script on another site cannot add the header
     assert seen(**CSRF) == 200
@@ -70,7 +71,7 @@ def test_changes_with_the_cookie_need_the_csrf_header_and_this_site(account):
     assert seen(**CSRF, Origin="http://testserver", **{"Sec-Fetch-Site": "same-origin"}) == 200
     # a script with "Authorization: Bearer" uses no cookie, and needs no header
     tok = c.post("/api/v1/auth/login", json={"username": "cookie-user", "password": PASSWORD}).json()["token"]
-    assert browser().post("/api/v1/admin/changelog/seen", json={"version": "2026.12.01"},
+    assert browser().post("/api/v1/admin/agents/heartbeat", json=beat,
                           headers={"Authorization": f"Bearer {tok}"}).status_code == 200
 
 

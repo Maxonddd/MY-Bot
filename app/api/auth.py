@@ -274,7 +274,6 @@ AGENT_ALLOWED = [
     ("GET", r"/live.*"), ("POST", r"/live/[^/]+/(join|send|release|close)$"), ("POST", r"/agents/heartbeat$"),
     ("GET", r"/conversations/[^/]+$"), ("GET", r"/sites/[^/]+/(gaps|faq|kpis)$"),
     ("GET", r"/agents/me$"), ("PUT", r"/agents/me$"),  # their own picture and title
-    ("GET", r"/changelog$"), ("POST", r"/changelog/seen$"),  # "what's new"
     ("GET", r"/profile$"), ("PUT", r"/profile/password$"),  # their own password and two-step sign-in
     ("POST", r"/profile/mfa/(setup|enable|disable|recovery)$"),
     ("GET", r"/profile/sessions$"), ("DELETE", r"/profile/sessions/[^/]+$"), ("POST", r"/profile/sessions/end-others$"),

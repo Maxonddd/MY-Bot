@@ -131,10 +131,6 @@ def test_in_the_dashboard_the_frame_grows_with_the_chat(server):  # noqa: F811
         page.goto(server + "/admin/#tickets")
         page.fill("input[type=password]", TOKEN)
         page.keyboard.press("Enter")
-        try:
-            page.locator("#wnOk").click(timeout=2500)
-        except Exception:
-            pass
         page.wait_for_function("() => { const f = document.getElementById('botTry'); return f && !f.hidden && f.dataset.src; }")
         frame = page.frame_locator("#botTry")
         frame.locator("button.launcher").click()
@@ -164,10 +160,6 @@ def _login_dashboard(page, base):
     page.goto(base + "/admin/#tickets")
     page.fill("input[type=password]", TOKEN)
     page.keyboard.press("Enter")
-    try:
-        page.locator("#wnOk").click(timeout=2500)
-    except Exception:
-        pass
     page.wait_for_function("() => { const f = document.getElementById('botTry'); return f && !f.hidden && f.dataset.src; }")
 
 

@@ -63,11 +63,6 @@ def phone(server):
         page.fill("input[type=password]", TOKEN)
         page.keyboard.press("Enter")
         page.wait_for_function("() => !!document.getElementById('menuBtn') && document.body.offsetParent !== undefined")
-        ok = page.locator("#wnOk")
-        try:
-            ok.click(timeout=2500)
-        except Exception:
-            pass
         page.goto(server + "/admin/#sites")
         page.wait_for_function("() => { const f = document.getElementById('botTry'); return f && !f.hidden && f.dataset.src; }")
         chat = page.frame_locator("#botTry")

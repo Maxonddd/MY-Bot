@@ -1232,49 +1232,6 @@ def agent_heartbeat(body: AgentHeartbeat):
     return {"online": live.agents_online(), "waiting": waiting}
 
 
-class ChangelogSeen(BaseModel):
-    version: str = Field(max_length=32)
-
-
-@router.get("/changelog")
-def changelog_list(request: Request):
-    """"What's new": the entries for the user's role, newest first, and which of them the pop-up shows. `seen`
-    is null for the ADMIN_TOKEN sign-in (no account): the dashboard keeps it in the browser then."""
-    from app import __version__, changelog
-    from app.api.auth import current
-    from app.db.models import User
-
-    who = current(request)
-    seen = None
-    if who.id:
-        with get_session() as s:
-            u = s.get(User, who.id)
-            seen = u.seen_changelog if u else None
-    rows = changelog.for_role(who.role)
-    return {"version": changelog.latest_version() or __version__, "core_version": __version__,
-            "edition": changelog.edition(), "seen": seen,
-            "account": bool(who.id), "entries": rows,
-            "unseen": [e["version"] for e in changelog.newer_than(rows, seen)]}
-
-
-@router.post("/changelog/seen")
-def changelog_seen(body: ChangelogSeen, request: Request):
-    """The user closed the pop-up (any way): it does not open again until a newer version."""
-    from app import changelog
-    from app.api.auth import current
-    from app.db.models import User
-
-    who = current(request)
-    if not who.id:
-        return {"ok": True, "stored": "browser"}
-    with get_session() as s:
-        u = s.get(User, who.id)
-        if u is not None and changelog.version_key(body.version) > changelog.version_key(u.seen_changelog):
-            u.seen_changelog = body.version
-            s.commit()
-    return {"ok": True, "stored": "account"}
-
-
 @router.get("/live")
 def live_conversations(request: Request, minutes: int = 60, view: str = "open", site: str = ""):
     """view=open: conversations active in the last `minutes` that are not closed, waiting / live first.

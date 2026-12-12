@@ -256,8 +256,6 @@ class User(Base):
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     last_login: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
-    # the newest "what's new" version this user closed (app/changelog.json): the pop-up shows only what came after
-    seen_changelog: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     # two-step sign-in (app/api/mfa.py): the secret encrypted with the server key, a new one waiting for its first
     # code, the last step used (no code twice), and the hashes of the unused recovery codes
     totp_secret: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
