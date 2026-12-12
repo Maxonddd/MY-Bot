@@ -2805,7 +2805,8 @@
   }
   function trySize(fr, d) {
     if (!fr.classList.contains("open") || !d.w || !d.h || tryPhone()) { fr.style.width = ""; fr.style.height = ""; return; }
-    fr.style.width = Math.min(window.innerWidth, Math.max(500, d.w + 100)) + "px";
+    // exactly the chat plus its margins: the chat keeps its place from the frame's left side
+    fr.style.width = Math.min(window.innerWidth, d.w + 100) + "px";
     fr.style.height = Math.min(window.innerHeight, d.h + 120) + "px";
   }
   function setTryOpen(fr, open) {
