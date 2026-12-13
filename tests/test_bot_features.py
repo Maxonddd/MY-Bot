@@ -306,7 +306,6 @@ def test_inactive_conversation_is_asked_then_closed(client):
         c2.messages.pop()
         s.commit()
     with get_session() as s:
-        t = live.now()
         last = s.get(Conversation, conv).messages[-1].created_at
         assert live.sweep_idle(s, at=last + timedelta(minutes=1))["asked"] == 0
         assert live.sweep_idle(s, at=last + timedelta(minutes=4))["asked"] >= 1
@@ -400,7 +399,8 @@ def test_relevance_scale_is_measured_from_the_passages():
     floor, ceiling = _calibrate(E(), m, [f"u{i % 50}" for i in range(400)])
     assert 0.3 < floor < 0.7 and abs(ceiling - floor - embeddings.CALIBRATION_SPAN) < 1e-6
     assert "test:model" not in embeddings.CALIBRATION  # one site's scale never changes other bots
-    e = E(); e.score_floor, e.score_ceiling = 0.0, 1.0
+    e = E()
+    e.score_floor, e.score_ceiling = 0.0, 1.0
     assert float(embeddings.to_unit_relevance(0.45, e, (0.45, 0.78))) == 0.0
     assert float(embeddings.to_unit_relevance(0.78, e, (0.45, 0.78))) == 1.0
     assert _calibrate(E(), m[:20], [f"u{i}" for i in range(20)]) is None  # too few passages: not measured
@@ -432,9 +432,8 @@ def test_ai_questions_lead_to_the_page_text(client):
     """A page found through its AI-written questions is answered from the page's own text."""
     import asyncio
 
-    import numpy as np
 
-    from app.db.models import Chunk, Page
+    from app.db.models import Chunk
     from app.db.session import get_session
     from app.knowledge import enrich
     from app.knowledge.embeddings import get_embedder

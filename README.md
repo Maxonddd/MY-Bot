@@ -61,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File C:\chatbot\smart-website-chatbot\share.
 
 **Google Gemini בחינם (מומלץ, טוב בעברית):**
 1. נכנסים ל-https://aistudio.google.com עם חשבון Google ולוחצים "Get API key".
-2. פותחים את `.env` ומוסיפים :
+2. פותחים את `.env` ומוסיפים:
 ```
 LLM_PROVIDER=openai
 EMBEDDING_PROVIDER=openai
@@ -83,7 +83,7 @@ OPENAI_EMBEDDING_MODEL=gemini-embedding-001
 
 **מגבלות של גרסה חינמית:** כשמגיעים למגבלה לדקה, הסריקה מחכה וממשיכה לבד. כשנגמרת המכסה היומית, הסריקה נעצרת, שומרת את מה שכבר נסרק, וממשיכה מאותה נקודה בסריקה הבאה. בהרצת שאלות הבדיקה אפשר להוסיף השהיה: `python -m evaluation.run_eval <site> <file> --delay 5`.
 
-אפשרויות נוספות (Groq בחינם על המחשב שלכם בלי אינטרנט, OpenAI בתשלום) מופיעות כבלוקים מוכנים בקובץ `.env.example`.
+אפשרויות נוספות (Groq בענן עם מכסה חינמית, OpenAI בתשלום) מופיעות כבלוקים מוכנים בקובץ `.env.example`.
 שימו לב: בגרסה החינמית של Gemini, Google רשאית להשתמש בטקסט שנשלח לשיפור המודלים. לתוכן ציבורי של אתר זה בסדר, אבל לשימוש אמיתי עם פניות של אנשים כדאי מסלול בתשלום.
 
 ### הפעלה ידנית (בלי start.bat)
@@ -96,7 +96,9 @@ copy .env.example .env
 אם מופיעה השגיאה `WinError 10013`, הפורט חסום במחשב: משנים ב-`.env` את `PUBLIC_BASE_URL` לפורט אחר (למשל `http://localhost:5000`).
 את האתר פותחים תמיד עם `localhost` (ולא `127.0.0.1`), כי הבוט מאשר רק את הכתובת שב-`.env`.
 
-**בדיקות:** `pytest` &nbsp;|&nbsp; **הערכה:** `python -m evaluation.run_eval demo-college evaluation/testset.demo.jsonl`
+**בדיקות:** `pytest`
+
+**הערכה:** `python -m evaluation.run_eval demo-college evaluation/testset.demo.jsonl`
 
 ---
 
@@ -114,8 +116,8 @@ copy .env.example .env
 בגלל עדכון, קריסה או שגיאה ממשיכה לבד מאותו מקום. "עדכון" או "סריקה מלאה" מתחילים סריקה חדשה.
 API: `POST /api/v1/admin/sites/{id}/pause`, `POST /api/v1/admin/sites/{id}/resume`.
 
-Restart = exit code 3; `start.bat` / `start.sh` start the server again. Interrupted scans continue from their saved place (`app/ingestion/checkpoint.py`)
-(`app/restart.py`), and `GET/POST/DELETE /api/v1/admin/restart` shows, requests (`mode=idle|now`) or cancels a restart.
+A restart exits with code 3 and `start.bat` / `start.sh` start the server again (`app/restart.py`). Interrupted scans continue
+from their saved place (`app/ingestion/checkpoint.py`). `GET/POST/DELETE /api/v1/admin/restart` shows, requests (`mode=idle|now`) or cancels a restart.
 
 ## קריאת עמודים: הורדה רגילה, דפדפן נסתר, Crawl4AI / Page reading
 
@@ -148,9 +150,9 @@ Restart = exit code 3; `start.bat` / `start.sh` start the server again. Interrup
 | Email notification (SMTP) with a link to the conversation; CRM connector interface | `app/handoff/notifier.py` |
 | Contact card: name, role, phone, email, hours, address, **Waze** and **public transport** links | `app/handoff/contact_card.py` |
 | Agent dashboard: tickets, transcripts, status, notes, sites, re-crawl, live server log | `admin/index.html`, `app/api/routes_admin.py` |
-| KPIs: deflection rate (target 70%), CSAT, weekly usage, repeated questions, 👍/👎 per answer, response times | `app/analytics/kpis.py` |
+| KPIs: deflection rate (target 70%), CSAT, weekly usage, repeated questions, thumbs up / down per answer, response times | `app/analytics/kpis.py` |
 | Follow-up questions rewritten into standalone search queries from the conversation (LLM) | `ChatService.search_query` in `app/chat/service.py` |
-| Knowledge gaps: unanswered questions grouped by topic + answers marked 👎; add an answer by hand (FAQ) | `app/analytics/gaps.py`, `app/knowledge/faq.py` |
+| Knowledge gaps: unanswered questions grouped by topic + answers rated thumbs down; add an answer by hand (FAQ) | `app/analytics/gaps.py`, `app/knowledge/faq.py` |
 | Privacy: ID numbers, card numbers and passwords typed in the chat are hidden before saving or sending to a model | `app/nlp/pii.py` |
 | Bot persona from the dashboard: name, subtitle, avatar (emoji or image), welcome text, colour, position, "beta" badge, names and times on messages | `app/sites/settings.py`, "הגדרות הבוט" page |
 | Topic menu (automations) with on/off switches: ask the bot, fixed answer + link, contact form to a department, hand-over to a person | `menu_action` in `app/chat/service.py`, `POST /api/v1/menu` |
@@ -324,10 +326,10 @@ docker compose up --build
 
 - Each site has a public key that only works from its `allowed_origins`; admin endpoints need `ADMIN_TOKEN`. The server refuses to start with the default token when `APP_ENV=production`.
 - Dashboard sign-in (`app/api/auth.py`, `app/api/routes_auth.py`): `ADMIN_TOKEN` signs in only on the server's own computer (not through the share link or the local network; a weak one is reported in the dashboard). Accounts: passwords hashed with PBKDF2-SHA256, 600,000 rounds (older hashes are redone at the next sign-in). After 5 wrong passwords in a row a user name waits 30 s, 1 min, 5 min, then 15 min; 50 wrong passwords in a minute pause all sign-ins for a minute. Sessions end after 2 hours with no request or 12 hours after signing in; changing a password signs out the other devices.
-- Dashboard session (stage 2): an HttpOnly, SameSite=Strict cookie (`sb_session`; on HTTPS `__Host-sb_session` with Secure), never in page storage. With the cookie, every request that changes something needs the `X-CSRF` header and must come from this server (Origin / Sec-Fetch-Site); sign-in from another site's page is refused. Signing in with `ADMIN_TOKEN` creates a session of the built-in admin that works only on the server's own computer. Scripts may still send `Authorization: Bearer <token>` (the token is returned by `/api/v1/auth/login` when `cookie` is not set). The dashboard's API (`/api/v1/admin`, `/api/v1/auth`) has no CORS; the widget's API keeps it.
-- Two-step sign-in (stage 3, `app/api/mfa.py`): TOTP (RFC 6238, 6 digits, 30 s, one step of clock drift, no code used twice) with an authenticator app, set up from "הפרופיל שלי" with a QR code (segno; without it the key is shown as text) and 10 one-time recovery codes (only hashes are stored). The secret is encrypted with the server key (`data/access.key`). Required for the roles in `MFA_REQUIRED_ROLES` (default `admin,manager`): until it is on, such an account can open only its profile. The password step returns a 5-minute ticket; `POST /api/v1/auth/login/mfa` with the code (or a recovery code) gives the session. An admin resets a lost phone from "משתמשים". Every user changes their own password at `PUT /api/v1/admin/profile/password`.
-- Public bot (stage 4, `app/api/limits.py`): chat messages are limited per address (a minute and an hour), per conversation (a minute) and per bot (a day); over a limit the widget gets a polite `final` event (`kind: "limited"`), `/api/v1/chat` gets 429 with `Retry-After`. At most `MAX_CONCURRENT_ANSWERS` answers are written at once; the rest wait in a queue (`ANSWER_QUEUE_MAX`, `ANSWER_QUEUE_WAIT_SECONDS`). Addresses and ranges blocked on the "אבטחה" page (admins) get 403 from the whole server, except the server's own computer. Request bodies over `MAX_REQUEST_MB` (uploads to the knowledge base: `MAX_UPLOAD_MB`) get 413. Requests from websites outside a bot's `allowed_origins` and every limit reached are logged and listed on the "אבטחה" page; a bot with an empty `allowed_origins` is reported in the dashboard.
-- Audit log and sessions (stage 5, `app/api/audit.py`): sign-ins (and failures, lockouts), two-step sign-in, passwords, users, roles and bots, blocked addresses and ended sessions are written where they happen, with what changed; the dashboard's other sensitive requests (bots, settings, sources, access lists, files, deleting conversations and tickets, restart, the share link) are written by a middleware from the `AUDITED` list. Each entry has the user, time, address, device and result; kept 365 days. Admins: `GET /api/v1/admin/audit` (filters `actor`, `action`, `since`, `until`, `q`) and `/audit/export` (CSV). Sessions keep their address and browser: `GET/DELETE /api/v1/admin/profile/sessions[/{id}]`, `POST /profile/sessions/end-others`; admins: `GET/DELETE /api/v1/admin/sessions[/{id}]`.
+- Dashboard session: an HttpOnly, SameSite=Strict cookie (`sb_session`; on HTTPS `__Host-sb_session` with Secure), never in page storage. With the cookie, every request that changes something needs the `X-CSRF` header and must come from this server (Origin / Sec-Fetch-Site); sign-in from another site's page is refused. Signing in with `ADMIN_TOKEN` creates a session of the built-in admin that works only on the server's own computer. Scripts may still send `Authorization: Bearer <token>` (the token is returned by `/api/v1/auth/login` when `cookie` is not set). The dashboard's API (`/api/v1/admin`, `/api/v1/auth`) has no CORS; the widget's API keeps it.
+- Two-step sign-in (`app/api/mfa.py`): TOTP (RFC 6238, 6 digits, 30 s, one step of clock drift, no code used twice) with an authenticator app, set up from "הפרופיל שלי" with a QR code (segno; without it the key is shown as text) and 10 one-time recovery codes (only hashes are stored). The secret is encrypted with the server key (`data/access.key`). Required for the roles in `MFA_REQUIRED_ROLES` (default `admin,manager`): until it is on, such an account can open only its profile. The password step returns a 5-minute ticket; `POST /api/v1/auth/login/mfa` with the code (or a recovery code) gives the session. An admin resets a lost phone from "משתמשים". Every user changes their own password at `PUT /api/v1/admin/profile/password`.
+- Public bot (`app/api/limits.py`): chat messages are limited per address (a minute and an hour), per conversation (a minute) and per bot (a day); over a limit the widget gets a polite `final` event (`kind: "limited"`), `/api/v1/chat` gets 429 with `Retry-After`. At most `MAX_CONCURRENT_ANSWERS` answers are written at once; the rest wait in a queue (`ANSWER_QUEUE_MAX`, `ANSWER_QUEUE_WAIT_SECONDS`). Addresses and ranges blocked on the "אבטחה" page (admins) get 403 from the whole server, except the server's own computer. Request bodies over `MAX_REQUEST_MB` (uploads to the knowledge base: `MAX_UPLOAD_MB`) get 413. Requests from websites outside a bot's `allowed_origins` and every limit reached are logged and listed on the "אבטחה" page; a bot with an empty `allowed_origins` is reported in the dashboard.
+- Audit log and sessions (`app/api/audit.py`): sign-ins (and failures, lockouts), two-step sign-in, passwords, users, roles and bots, blocked addresses and ended sessions are written where they happen, with what changed; the dashboard's other sensitive requests (bots, settings, sources, access lists, files, deleting conversations and tickets, restart, the share link) are written by a middleware from the `AUDITED` list. Each entry has the user, time, address, device and result; kept 365 days. Admins: `GET /api/v1/admin/audit` (filters `actor`, `action`, `since`, `until`, `q`) and `/audit/export` (CSV). Sessions keep their address and browser: `GET/DELETE /api/v1/admin/profile/sessions[/{id}]`, `POST /profile/sessions/end-others`; admins: `GET/DELETE /api/v1/admin/sessions[/{id}]`.
 - Headers (`app/main.py`): `nosniff` and a referrer policy everywhere; the dashboard has a Content Security Policy, `frame-ancestors 'none'` / `X-Frame-Options: DENY` and `no-store`. `/docs`, `/redoc` and `/openapi.json` answer only on the server's own computer.
 - Only public pages are crawled; robots.txt and `exclude_paths` are respected.
 - ID numbers (with a valid check digit), payment card numbers (Luhn) and passwords typed in the chat are masked before they are saved or sent to a model, and the visitor is told why.
@@ -340,11 +342,11 @@ docker compose up --build
 - The default offline models are a fallback; quality in Hebrew depends on the chosen LLM and embedding model (see the literature review: Hebrew is a low-resource language).
 - The in-memory index suits thousands of chunks per site; for larger sites replace `app/knowledge/index.py` with pgvector or Qdrant.
 - CRM integration is a generic webhook (`WebhookConnector`); a direct connector to a specific CRM implements `CRMConnector`.
-- Pages rendered only by JavaScript (SPA) yield little text; the ingestion log warns about it. A headless-browser fetcher can be added to the crawler.
+- Pages rendered only by JavaScript (SPA) need the hidden browser (Crawl4AI or Playwright, `requirements-browser.txt`); without it they yield little text, and the ingestion log warns about it.
 - Some sites block automated crawlers (HTTP 403). The crawler sends a normal Chrome visit's headers (with the bot's name at the end of the User-Agent). A page that is still refused is read in the hidden browser when it is installed, and every page that failed gets one more try at the end of the scan. If a site keeps refusing, the run stops with a clear message and nothing the bot knows is removed; ask the site owner, or set `crawl.user_agent` in the site YAML (a value starting with `Mozilla/` is sent as is).
 
 ### שאלות קבועות (הבדיקה של הבוט) ולמידה מנציגים
-- כל תשובה שקיבלה 👍 בצ'אט, וכל תשובה שנוספה ידנית, נשמרת כ"שאלה קבועה" (`app/quality/checks.py`).
+- כל תשובה שקיבלה דירוג חיובי בצ'אט, וכל תשובה שנוספה ידנית, נשמרת כ"שאלה קבועה" (`app/quality/checks.py`).
 - אחרי גרסה חדשה, סריקה או לימוד AI, הבוט נשאל את כל השאלות הקבועות שוב, בשיחות שנמחקות מיד (לא נספרות בסטטיסטיקה).
   כל תשובה מסומנת: עובדת, התשובה השתנתה (מספר חסר או משמעות אחרת), או הפסיקה לעבוד.
 - בעמוד "לימוד ובדיקה" רואים ציון כמו "47 מתוך 50", את השאלות שנשברו, וכפתור "בדיקה עכשיו".
@@ -379,22 +381,22 @@ API: `GET/POST /api/v1/admin/sites/{id}/checks`, `POST .../checks/run`, `POST ..
 שבו העובד כבר מחובר מעביר לווידג'ט זהות חתומה.
 
 ### הציון של הבוט: מקצה לקצה (`app/quality/e2e.py`)
-בעמוד "לימוד ובדיקה": אותן שאלות בכל הרצה עוברות בצ'אט עצמו (שאלות 👍, שאלות מבחן, ניסוח טבעי, שגיאות
-הקלדה, שאלות לא קשורות ושאלות שאין להן תשובה באתר). נמדד: כמה נענו בלי נציג, כמה מתשובות ה-👍 נכונות,
+בעמוד "לימוד ובדיקה": אותן שאלות בכל הרצה עוברות בצ'אט עצמו (שאלות עם דירוג חיובי, שאלות מבחן, ניסוח טבעי, שגיאות
+הקלדה, שאלות לא קשורות ושאלות שאין להן תשובה באתר). נמדד: כמה נענו בלי נציג, כמה מהתשובות עם דירוג חיובי עדיין נכונות,
 כמה שאלות לא קשורות נדחו, כמה פעמים הבוט הודה שאינו יודע, קרבה לטקסט האתר וזמן. כל הרצה נשמרת, כך שרואים אם
 שינוי עזר. בנוסף, "החיפוש לפני ואחרי הלימוד" (`app/knowledge/report.py`) בודק מהר את החיפוש בלבד, בלי המודל.
 API: `GET/POST /api/v1/admin/sites/{id}/e2e-report`.
 
-### שלב 3: סריקה חכמה
+### סריקה חכמה
 - **דפדפן לפי עמוד** (`Crawler._page_in_browser`): גם כשדף הבית נקרא טוב בלי דפדפן, הדפדפן נשאר מוכן. עמוד שבהורדה
   רגילה נראה ריק או חסר (פחות מ-120 מילים, או סימנים של עמוד שנבנה ב-JavaScript) נקרא שוב בדפדפן, והגרסה של
   הדפדפן נשמרת רק אם היא מראה הרבה יותר. אחרי 8 ניסיונות בלי תועלת הסריקה מפסיקה לנסות. כשהדפדפן עוזר ברוב
   העמודים, כל השאר נקראים בו. מתג: `page_browser`.
 - **עדכון בלי דילוג עיוור** (`Crawler._quick_decision`): עמוד ששמור לו ETag או Last-Modified מהשרת נבדק עם
   "שלח רק אם השתנה" (304). עמוד בלי שום סימן נקרא שוב, ואם הטקסט שלו לא השתנה (אותו hash) הוא לא מעובד שוב.
-  קודם עמודים כאלה דולגו תמיד, ולכן שינויים באתרי WordPress ו-Wix לא נקלטו. מתג: `smart_update`.
+  כך שינויים באתרי WordPress ו-Wix נקלטים גם כשהשרת לא שולח סימני שינוי. מתג: `smart_update`.
 
-### סבב יציבות
+### יציבות ופרטי מימוש
 - **בלי נעילות של SQLite:** הלימוד שומר לפני כל קריאה למודל (`contextualize_page`, `enrich_page`), וגם הצ'אט שומר
   לפני כל קריאה למודל (`ChatService._release`). אף אחד לא מחזיק את בסיס הנתונים בזמן שהמודל עובד. כתיבה שבכל זאת
   נתקלת בנעילה נעשית שוב מההתחלה, עם ההודעה של הגולש (`ChatService._write`).

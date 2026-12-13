@@ -18,7 +18,6 @@ import hashlib
 import re
 from collections import Counter
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 MIN_PAGES = 8      # below this the site is too small to tell its frame from its content

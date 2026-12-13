@@ -137,7 +137,7 @@ def test_a_busy_queue_answers_politely(setting):
 
     async def never_runs():
         raise AssertionError("must not be written")
-        yield  # noqa: unreachable
+        yield  # makes this an async generator
 
     async def go():
         async with limits.answer_slot():

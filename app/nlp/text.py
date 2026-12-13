@@ -34,7 +34,7 @@ STOPWORDS = {
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
     text = NIQQUD.sub("", text)
-    text = text.replace("‏", "").replace("‎", "")
+    text = text.replace("\u200f", "").replace("\u200e", "")
     return text
 
 

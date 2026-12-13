@@ -176,8 +176,6 @@ def create_app() -> FastAPI:
     app.add_middleware(BodyLimit)
     app.add_middleware(WidgetOnlyCORS, allow_origins=["*"], allow_methods=["GET", "POST", "PATCH"],
                        allow_headers=["*"])
-    from starlette.responses import PlainTextResponse
-
     from app.api.auth import is_local
 
     @app.middleware("http")

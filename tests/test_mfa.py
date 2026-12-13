@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api import mfa, routes_auth
 from app.config import get_settings
-from app.db.models import User, UserSession
+from app.db.models import User
 from app.db.session import get_session
 from app.main import app
 from tests.test_bot_features import ADMIN

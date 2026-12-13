@@ -93,7 +93,7 @@ def reply(kind: str, lang: str, *, bot_name: str = "", site_name: str = "", visi
     pick = random.choice
     if kind == "how_are_you":
         return pick([f"הכל טוב, תודה ששאלת{who}! {ask}", f"מצוין, ושמח שאתה כאן{who}. {ask}",
-                     f"אני בסדר גמור, מוכן לעזור. ומה שלומך?"]) if he else f"I'm doing well, thanks for asking! {ask}"
+                     "אני בסדר גמור, מוכן לעזור. ומה שלומך?"]) if he else f"I'm doing well, thanks for asking! {ask}"
     if kind == "name":
         return f"קוראים לי {bot}. {ask}" if he else f"My name is {bot}. {ask}"
     if kind == "creator":

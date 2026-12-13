@@ -18,7 +18,6 @@ from app.chat.service import ChatService
 from app.db.models import Conversation, Message
 from app.db.session import get_session
 from app.nlp.pii import mask_pii
-from app.sites.schemas import localize
 from app.sites.settings import get_bot_settings, widget_payload
 
 router = APIRouter(prefix="/api/v1", tags=["widget"])

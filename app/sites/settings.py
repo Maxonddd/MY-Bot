@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session

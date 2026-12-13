@@ -1,5 +1,4 @@
 """Start-up checks for .env mistakes (a missing or duplicated model line)."""
-from pathlib import Path
 
 import httpx
 

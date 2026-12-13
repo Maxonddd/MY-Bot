@@ -5,7 +5,7 @@ import asyncio
 import time
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, update
 
 from app import activity
 from app.config import get_settings
